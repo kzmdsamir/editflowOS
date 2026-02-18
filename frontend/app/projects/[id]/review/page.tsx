@@ -54,7 +54,8 @@ export default function VideoReviewPage() {
                 f.mimeType?.startsWith('video/') || f.fileName.match(/\.(mp4|mov|avi|mkv|webm)$/i)
             );
             if (vid) {
-                setVideoFile(`/api/files/${vid.id}/stream`);
+                const storedToken = localStorage.getItem('editflow_token');
+                setVideoFile(`/api/files/${vid.id}/stream${storedToken ? `?token=${storedToken}` : ''}`);
             }
         } catch {
             // ignore
@@ -269,8 +270,8 @@ export default function VideoReviewPage() {
                                         <div
                                             key={c.id}
                                             className={`p-3 rounded-xl border transition-all ${c.resolved
-                                                    ? 'bg-slate-900/50 border-slate-700/50 opacity-60'
-                                                    : 'bg-slate-900 border-slate-700 hover:border-slate-600'
+                                                ? 'bg-slate-900/50 border-slate-700/50 opacity-60'
+                                                : 'bg-slate-900 border-slate-700 hover:border-slate-600'
                                                 }`}
                                         >
                                             <div className="flex items-start justify-between gap-2 mb-2">
@@ -289,7 +290,7 @@ export default function VideoReviewPage() {
                                                 </button>
                                             </div>
                                             <p className="text-sm text-slate-300 leading-relaxed">{c.commentText}</p>
-                                            {!c.resolved && c.userId !== user?.id && (
+                                            {!c.resolved && user?.role === 'editor' && (
                                                 <button
                                                     onClick={() => handleResolve(c.id)}
                                                     className="mt-2 text-xs text-emerald-400 hover:text-emerald-300 flex items-center gap-1 transition-colors"
@@ -309,39 +310,45 @@ export default function VideoReviewPage() {
 
                             {/* Add comment */}
                             <div className="p-4 border-t border-slate-700">
-                                <form onSubmit={handleAddComment} className="space-y-2">
-                                    <div className="flex items-center gap-2 text-xs text-slate-400 mb-2">
-                                        <Clock className="w-3 h-3" />
-                                        Commenting at <span className="text-cyan-400 font-mono">{formatTimestamp(currentTime)}</span>
+                                {user?.role === 'client' ? (
+                                    <form onSubmit={handleAddComment} className="space-y-2">
+                                        <div className="flex items-center gap-2 text-xs text-slate-400 mb-2">
+                                            <Clock className="w-3 h-3" />
+                                            Commenting at <span className="text-cyan-400 font-mono">{formatTimestamp(currentTime)}</span>
+                                        </div>
+                                        <div className="flex gap-2">
+                                            <textarea
+                                                className="input-field resize-none flex-1 py-2 text-sm"
+                                                placeholder="Add a comment at this timestamp..."
+                                                rows={2}
+                                                value={commentText}
+                                                onChange={(e) => setCommentText(e.target.value)}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                                        e.preventDefault();
+                                                        handleAddComment(e as unknown as React.FormEvent);
+                                                    }
+                                                }}
+                                            />
+                                            <button
+                                                type="submit"
+                                                disabled={submitting || !commentText.trim()}
+                                                className="btn-primary px-3 self-end disabled:opacity-50"
+                                            >
+                                                {submitting ? (
+                                                    <div className="w-4 h-4 border-2 border-slate-900 border-t-transparent rounded-full animate-spin" />
+                                                ) : (
+                                                    <Send className="w-4 h-4" />
+                                                )}
+                                            </button>
+                                        </div>
+                                        <p className="text-xs text-slate-600">Press Enter to submit · Shift+Enter for new line</p>
+                                    </form>
+                                ) : (
+                                    <div className="flex items-center gap-2 text-slate-500 text-sm justify-center py-2">
+                                        <AlertCircle className="w-4 h-4" /> Only clients can add feedback
                                     </div>
-                                    <div className="flex gap-2">
-                                        <textarea
-                                            className="input-field resize-none flex-1 py-2 text-sm"
-                                            placeholder="Add a comment at this timestamp..."
-                                            rows={2}
-                                            value={commentText}
-                                            onChange={(e) => setCommentText(e.target.value)}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter' && !e.shiftKey) {
-                                                    e.preventDefault();
-                                                    handleAddComment(e as unknown as React.FormEvent);
-                                                }
-                                            }}
-                                        />
-                                        <button
-                                            type="submit"
-                                            disabled={submitting || !commentText.trim()}
-                                            className="btn-primary px-3 self-end disabled:opacity-50"
-                                        >
-                                            {submitting ? (
-                                                <div className="w-4 h-4 border-2 border-slate-900 border-t-transparent rounded-full animate-spin" />
-                                            ) : (
-                                                <Send className="w-4 h-4" />
-                                            )}
-                                        </button>
-                                    </div>
-                                    <p className="text-xs text-slate-600">Press Enter to submit · Shift+Enter for new line</p>
-                                </form>
+                                )}
                             </div>
                         </div>
                     </div>

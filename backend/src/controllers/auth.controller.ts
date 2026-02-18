@@ -12,7 +12,7 @@ const generateToken = (userId: string): string => {
 
 export const register = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const { name, email, password, role } = req.body;
+        const { name, email, password, role, studioId } = req.body;
 
         if (!name || !email || !password) {
             res.status(400).json({ error: 'Name, email, and password are required' });
@@ -27,21 +27,41 @@ export const register = async (req: AuthRequest, res: Response, next: NextFuncti
 
         const hashedPassword = await bcrypt.hash(password, 12);
 
-        const user = await prisma.user.create({
-            data: {
-                name,
-                email,
-                password: hashedPassword,
-                role: role || 'editor',
-            },
-            select: {
-                id: true,
-                name: true,
-                email: true,
-                role: true,
-                subscriptionPlan: true,
-                createdAt: true,
-            },
+        const user = await prisma.$transaction(async (tx) => {
+            const newUser = await tx.user.create({
+                data: {
+                    name,
+                    email,
+                    password: hashedPassword,
+                    role: role || 'editor',
+                    studioId: role !== 'owner' ? studioId : undefined,
+                },
+            });
+
+            if (newUser.role === 'owner') {
+                const studio = await tx.studio.create({
+                    data: {
+                        name: `${name}'s Studio`,
+                        ownerId: newUser.id,
+                    },
+                });
+
+                return await tx.user.update({
+                    where: { id: newUser.id },
+                    data: { studioId: studio.id },
+                    select: {
+                        id: true,
+                        name: true,
+                        email: true,
+                        role: true,
+                        subscriptionPlan: true,
+                        studioId: true,
+                        createdAt: true,
+                    },
+                });
+            }
+
+            return newUser;
         });
 
         const token = generateToken(user.id);
@@ -88,6 +108,7 @@ export const login = async (req: AuthRequest, res: Response, next: NextFunction)
                 email: user.email,
                 role: user.role,
                 subscriptionPlan: user.subscriptionPlan,
+                studioId: user.studioId,
             },
         });
     } catch (err) {
@@ -106,6 +127,7 @@ export const getMe = async (req: AuthRequest, res: Response, next: NextFunction)
                 role: true,
                 subscriptionPlan: true,
                 storageLimit: true,
+                studioId: true,
                 createdAt: true,
             },
         });

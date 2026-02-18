@@ -48,38 +48,79 @@ model User {
   role             Role             @default(editor)
   subscriptionPlan SubscriptionPlan @default(free)
   storageLimit     BigInt           @default(10737418240) // 10GB in bytes
+  studioId         String?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
   // Relations
+  studio           Studio?          @relation("StudioMembers", fields: [studioId], references: [id])
+  ownedStudio      Studio?          @relation("StudioOwner")
   ownedProjects    Project[]        @relation("ProjectOwner")
-  clientProjects   Project[]        @relation("ProjectClient")
+  projectEditors   ProjectEditor[]
+  projectClients   ProjectClient[]
   comments         Comment[]
 
   @@map("users")
 }
 
+model Studio {
+  id        String   @id @default(uuid())
+  name      String
+  ownerId   String   @unique
+  owner     User     @relation("StudioOwner", fields: [ownerId], references: [id])
+  members   User[]   @relation("StudioMembers")
+  projects  Project[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("studios")
+}
+
 model Project {
-  id            String        @id @default(uuid())
+  id            String          @id @default(uuid())
   name          String
-  description   String?       @db.Text
+  description   String?         @db.Text
   ownerId       String
-  clientId      String?
+  studioId      String?
   deadline      DateTime?
-  revisionLimit Int           @default(3)
-  revisionUsed  Int           @default(0)
-  status        ProjectStatus @default(active)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  revisionLimit Int             @default(3)
+  revisionUsed  Int             @default(0)
+  status        ProjectStatus   @default(active)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
 
   // Relations
-  owner         User          @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  client        User?         @relation("ProjectClient", fields: [clientId], references: [id], onDelete: SetNull)
+  owner         User            @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  studio        Studio?         @relation(fields: [studioId], references: [id])
+  editors       ProjectEditor[]
+  clients       ProjectClient[]
   files         File[]
   comments      Comment[]
   payment       Payment?
 
   @@map("projects")
+}
+
+model ProjectEditor {
+  id        String   @id @default(uuid())
+  projectId String
+  userId    String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@map("project_editors")
+}
+
+model ProjectClient {
+  id        String   @id @default(uuid())
+  projectId String
+  userId    String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@map("project_clients")
 }
 
 model File {

@@ -4,6 +4,7 @@ export interface User {
     email: string;
     role: 'owner' | 'editor' | 'client';
     subscriptionPlan: 'free' | 'pro' | 'agency';
+    studioId?: string;
     storageLimit?: string;
     createdAt?: string;
 }
@@ -13,7 +14,7 @@ export interface Project {
     name: string;
     description?: string;
     ownerId: string;
-    clientId?: string;
+    studioId?: string;
     deadline?: string;
     revisionLimit: number;
     revisionUsed: number;
@@ -21,7 +22,8 @@ export interface Project {
     createdAt: string;
     updatedAt: string;
     owner?: { id: string; name: string; email: string };
-    client?: { id: string; name: string; email: string } | null;
+    editors?: { user: { id: string; name: string; email: string } }[];
+    clients?: { user: { id: string; name: string; email: string } }[];
     files?: ProjectFile[];
     comments?: Comment[];
     payment?: Payment | null;

@@ -6,8 +6,12 @@ import {
     updateProject,
     deleteProject,
     incrementRevision,
+    assignEditor,
+    removeEditor,
+    shareClient,
+    removeClient,
 } from '../controllers/project.controller';
-import { authenticate, requireRole } from '../middleware/auth.middleware';
+import { authenticate, requireRole, authorizeProject } from '../middleware/auth.middleware';
 import { checkRevisionLimit } from '../middleware/revision.middleware';
 
 const router = Router();
@@ -18,19 +22,25 @@ router.use(authenticate);
 // GET /api/projects - list all projects for current user
 router.get('/', getProjects);
 
-// POST /api/projects - create new project (owner/editor only)
-router.post('/', requireRole('owner', 'editor'), createProject);
+// POST /api/projects - create new project (owner only)
+router.post('/', requireRole('owner'), createProject);
 
 // GET /api/projects/:projectId
-router.get('/:projectId', getProject);
+router.get('/:projectId', authorizeProject, getProject);
 
 // PUT /api/projects/:projectId
-router.put('/:projectId', requireRole('owner', 'editor'), updateProject);
+router.put('/:projectId', authorizeProject, requireRole('owner', 'editor'), updateProject);
 
 // DELETE /api/projects/:projectId
-router.delete('/:projectId', requireRole('owner', 'editor'), deleteProject);
+router.delete('/:projectId', authorizeProject, requireRole('owner'), deleteProject);
 
 // POST /api/projects/:projectId/revision - increment revision count
-router.post('/:projectId/revision', requireRole('owner', 'editor'), checkRevisionLimit, incrementRevision);
+router.post('/:projectId/revision', authorizeProject, requireRole('owner', 'editor'), checkRevisionLimit, incrementRevision);
+
+// Assignment routes
+router.post('/:projectId/assign-editor', authorizeProject, requireRole('owner'), assignEditor);
+router.delete('/:projectId/remove-editor/:userId', authorizeProject, requireRole('owner'), removeEditor);
+router.post('/:projectId/share-client', authorizeProject, requireRole('owner'), shareClient);
+router.delete('/:projectId/remove-client/:userId', authorizeProject, requireRole('owner'), removeClient);
 
 export default router;

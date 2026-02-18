@@ -13,11 +13,17 @@ export const addComment = async (req: AuthRequest, res: Response, next: NextFunc
             return;
         }
 
-        // Verify project access
+        // Verify project access and role permission
+        const role = req.user!.role;
+        if (role !== 'client') {
+            res.status(403).json({ error: 'Only clients can add comments feedback' });
+            return;
+        }
+
         const project = await prisma.project.findFirst({
             where: {
                 id: projectId,
-                OR: [{ ownerId: userId }, { clientId: userId }],
+                clients: { some: { userId } }, // Per matrix, only client adds comments
             },
         });
 
@@ -52,7 +58,11 @@ export const getComments = async (req: AuthRequest, res: Response, next: NextFun
         const project = await prisma.project.findFirst({
             where: {
                 id: projectId,
-                OR: [{ ownerId: userId }, { clientId: userId }],
+                OR: [
+                    { ownerId: userId },
+                    { editors: { some: { userId } } },
+                    { clients: { some: { userId } } }
+                ],
             },
         });
 
@@ -78,10 +88,27 @@ export const getComments = async (req: AuthRequest, res: Response, next: NextFun
 export const resolveComment = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
     try {
         const { commentId } = req.params;
+        const role = req.user!.role;
 
-        const comment = await prisma.comment.findUnique({ where: { id: commentId } });
+        if (role !== 'editor') {
+            res.status(403).json({ error: 'Only editors can resolve comments' });
+            return;
+        }
+
+        const comment = await prisma.comment.findUnique({
+            where: { id: commentId },
+            include: { project: { include: { editors: { where: { userId: req.user!.id } } } } }
+        });
+
         if (!comment) {
             res.status(404).json({ error: 'Comment not found' });
+            return;
+        }
+
+        // Verify editor is assigned to this project
+        const isAssigned = comment.project.editors.length > 0;
+        if (!isAssigned) {
+            res.status(403).json({ error: 'Access denied: You are not assigned to this project' });
             return;
         }
 
