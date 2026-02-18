@@ -1,0 +1,132 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  owner
+  editor
+  client
+}
+
+enum SubscriptionPlan {
+  free
+  pro
+  agency
+}
+
+enum FileType {
+  raw
+  export
+  final
+}
+
+enum PaymentStatus {
+  pending
+  paid
+}
+
+enum ProjectStatus {
+  active
+  review
+  completed
+  archived
+}
+
+model User {
+  id               String           @id @default(uuid())
+  name             String
+  email            String           @unique
+  password         String
+  role             Role             @default(editor)
+  subscriptionPlan SubscriptionPlan @default(free)
+  storageLimit     BigInt           @default(10737418240) // 10GB in bytes
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  // Relations
+  ownedProjects    Project[]        @relation("ProjectOwner")
+  clientProjects   Project[]        @relation("ProjectClient")
+  comments         Comment[]
+
+  @@map("users")
+}
+
+model Project {
+  id            String        @id @default(uuid())
+  name          String
+  description   String?       @db.Text
+  ownerId       String
+  clientId      String?
+  deadline      DateTime?
+  revisionLimit Int           @default(3)
+  revisionUsed  Int           @default(0)
+  status        ProjectStatus @default(active)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  // Relations
+  owner         User          @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  client        User?         @relation("ProjectClient", fields: [clientId], references: [id], onDelete: SetNull)
+  files         File[]
+  comments      Comment[]
+  payment       Payment?
+
+  @@map("projects")
+}
+
+model File {
+  id        String   @id @default(uuid())
+  projectId String
+  fileType  FileType
+  filePath  String
+  fileName  String
+  mimeType  String?
+  size      BigInt
+  createdAt DateTime @default(now())
+
+  // Relations
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("files")
+}
+
+model Comment {
+  id          String   @id @default(uuid())
+  projectId   String
+  userId      String
+  timestamp   Float    // Video timestamp in seconds
+  commentText String   @db.Text
+  resolved    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("comments")
+}
+
+model Payment {
+  id          String        @id @default(uuid())
+  projectId   String        @unique
+  amount      Decimal       @db.Decimal(10, 2)
+  status      PaymentStatus @default(pending)
+  paymentDate DateTime?
+  note        String?       @default("Integration under development")
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  // Relations
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}
