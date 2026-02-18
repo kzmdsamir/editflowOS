@@ -24,12 +24,31 @@ export const uploadFile = async (req: AuthRequest, res: Response, next: NextFunc
         const project = await prisma.project.findFirst({
             where: {
                 id: projectId,
-                OR: [{ ownerId: userId }, { clientId: userId }],
+                OR: [
+                    { ownerId: userId },
+                    { editors: { some: { userId } } },
+                    { clients: { some: { userId } } }
+                ],
             },
         });
 
         if (!project) {
             res.status(404).json({ error: 'Project not found or unauthorized' });
+            return;
+        }
+
+        // Permission check based on matrix
+        const role = req.user!.role;
+        if (fileType === 'raw' && role !== 'client') {
+            res.status(403).json({ error: 'Only clients can upload raw footage' });
+            return;
+        }
+        if (fileType === 'export' && role !== 'editor') {
+            res.status(403).json({ error: 'Only editors can upload exports' });
+            return;
+        }
+        if (fileType === 'final' && role !== 'editor' && role !== 'owner') {
+            res.status(403).json({ error: 'Only editors or owners can upload final files' });
             return;
         }
 
@@ -64,7 +83,11 @@ export const getFiles = async (req: AuthRequest, res: Response, next: NextFuncti
         const project = await prisma.project.findFirst({
             where: {
                 id: projectId,
-                OR: [{ ownerId: userId }, { clientId: userId }],
+                OR: [
+                    { ownerId: userId },
+                    { editors: { some: { userId } } },
+                    { clients: { some: { userId } } }
+                ],
             },
         });
 
@@ -106,8 +129,19 @@ export const downloadFile = async (req: AuthRequest, res: Response, next: NextFu
         }
 
         // Check access
-        const project = file.project;
-        if (project.ownerId !== userId && project.clientId !== userId) {
+        const project = await prisma.project.findFirst({
+            where: {
+                id: file.projectId,
+                OR: [
+                    { ownerId: userId },
+                    { editors: { some: { userId } } },
+                    { clients: { some: { userId } } }
+                ],
+            },
+            include: { payment: true }
+        });
+
+        if (!project) {
             res.status(403).json({ error: 'Access denied' });
             return;
         }
@@ -172,7 +206,7 @@ export const streamFile = async (req: AuthRequest, res: Response, next: NextFunc
 
         const file = await prisma.file.findUnique({
             where: { id: fileId },
-            include: { project: { select: { ownerId: true, clientId: true } } },
+            include: { project: { select: { ownerId: true, clients: { select: { userId: true } } } } },
         });
 
         if (!file) {
@@ -180,7 +214,19 @@ export const streamFile = async (req: AuthRequest, res: Response, next: NextFunc
             return;
         }
 
-        if (file.project.ownerId !== userId && file.project.clientId !== userId) {
+        // Check access
+        const project = await prisma.project.findFirst({
+            where: {
+                id: file.projectId,
+                OR: [
+                    { ownerId: userId },
+                    { editors: { some: { userId } } },
+                    { clients: { some: { userId } } }
+                ],
+            },
+        });
+
+        if (!project) {
             res.status(403).json({ error: 'Access denied' });
             return;
         }

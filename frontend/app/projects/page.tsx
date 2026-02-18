@@ -7,11 +7,13 @@ import AppLayout from '@/components/layout/AppLayout';
 import api from '@/lib/api';
 import { Project } from '@/lib/types';
 import { formatDate, getStatusColor } from '@/lib/utils';
-import { FolderOpen, Plus, FileVideo, MessageSquare, Clock, ArrowRight, Search } from 'lucide-react';
+import { FolderOpen, Plus, FileVideo, MessageSquare, Clock, Search } from 'lucide-react';
+import { useAuth } from '@/lib/auth-context';
 
 const STATUS_FILTERS = ['all', 'active', 'review', 'completed', 'archived'];
 
 export default function ProjectsPage() {
+    const { user } = useAuth();
     const [projects, setProjects] = useState<Project[]>([]);
     const [loading, setLoading] = useState(true);
     const [filter, setFilter] = useState('all');
@@ -38,9 +40,11 @@ export default function ProjectsPage() {
                         <h2 className="text-xl font-bold text-white">All Projects</h2>
                         <p className="text-slate-400 text-sm mt-0.5">{projects.length} total projects</p>
                     </div>
-                    <Link href="/projects/new" className="btn-primary">
-                        <Plus className="w-4 h-4" /> New Project
-                    </Link>
+                    {user?.role === 'owner' && (
+                        <Link href="/projects/new" className="btn-primary">
+                            <Plus className="w-4 h-4" /> New Project
+                        </Link>
+                    )}
                 </div>
 
                 {/* Filters */}
@@ -61,8 +65,8 @@ export default function ProjectsPage() {
                                 key={s}
                                 onClick={() => setFilter(s)}
                                 className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-all ${filter === s
-                                        ? 'bg-cyan-500 text-slate-900'
-                                        : 'bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-slate-200'
+                                    ? 'bg-cyan-500 text-slate-900'
+                                    : 'bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-slate-200'
                                     }`}
                             >
                                 {s}
@@ -136,10 +140,10 @@ export default function ProjectsPage() {
                                         <div className="h-1.5 bg-slate-700 rounded-full overflow-hidden">
                                             <div
                                                 className={`h-full rounded-full transition-all ${project.revisionUsed >= project.revisionLimit
-                                                        ? 'bg-red-500'
-                                                        : project.revisionUsed / project.revisionLimit > 0.7
-                                                            ? 'bg-amber-500'
-                                                            : 'bg-cyan-500'
+                                                    ? 'bg-red-500'
+                                                    : project.revisionUsed / project.revisionLimit > 0.7
+                                                        ? 'bg-amber-500'
+                                                        : 'bg-cyan-500'
                                                     }`}
                                                 style={{ width: `${Math.min((project.revisionUsed / project.revisionLimit) * 100, 100)}%` }}
                                             />

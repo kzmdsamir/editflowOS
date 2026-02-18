@@ -6,12 +6,13 @@ EditFlow OS is a specialized SaaS project management system designed specificall
 
 ## 🚀 Key Features
 
-- **Project Management**: Create and manage video editing projects with designated owners, editors, and clients.
+- **Studio Workspaces**: Every user belongs to a Studio. Owners can manage studio projects and members.
+- **Many-to-Many Assignments**: Assign multiple Editors and Clients to a single project using explicit junction tables.
+- **Project Management**: Create and manage video editing projects within a studio context.
 - **Video Review Interface**: Leave precise, timestamp-based comments directly on video files.
 - **Automated Workflows**: Automatic folder generation and file categorization (Raw, Export, Final).
 - **Revision Control**: Enforce revision limits based on project settings.
-- **User Roles & Storage**: Role-based access control (Owner, Editor, Client) with configurable storage limits.
-- **Subscription Plans**: Integrated tier-based plans (Free, Pro, Agency).
+- **User Roles & Security**: Role-based access control (Owner, Editor, Client) with enforced guards for project creation.
 - **Secure File Handling**: Managed file uploads and downloads with payment status verification.
 
 ## 🛠️ Tech Stack

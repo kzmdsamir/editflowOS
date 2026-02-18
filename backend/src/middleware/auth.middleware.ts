@@ -8,6 +8,7 @@ export interface AuthRequest extends Request {
         email: string;
         role: string;
         subscriptionPlan: string;
+        studioId?: string | null;
     };
 }
 
@@ -17,19 +18,26 @@ export const authenticate = async (
     next: NextFunction
 ): Promise<void> => {
     try {
+        let token: string | undefined;
         const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+
+        if (authHeader && authHeader.startsWith('Bearer ')) {
+            token = authHeader.split(' ')[1];
+        } else if (req.query.token) {
+            token = req.query.token as string;
+        }
+
+        if (!token) {
             res.status(401).json({ error: 'No token provided' });
             return;
         }
 
-        const token = authHeader.split(' ')[1];
         const secret = process.env.JWT_SECRET!;
         const decoded = jwt.verify(token, secret) as { userId: string };
 
         const user = await prisma.user.findUnique({
             where: { id: decoded.userId },
-            select: { id: true, email: true, role: true, subscriptionPlan: true },
+            select: { id: true, email: true, role: true, subscriptionPlan: true, studioId: true },
         });
 
         if (!user) {
@@ -42,6 +50,7 @@ export const authenticate = async (
             email: user.email,
             role: user.role,
             subscriptionPlan: user.subscriptionPlan,
+            studioId: user.studioId,
         };
         next();
     } catch {
@@ -61,4 +70,46 @@ export const requireRole = (...roles: string[]) => {
         }
         next();
     };
+};
+
+export const authorizeProject = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        const { projectId } = req.params;
+        const userId = req.user!.id;
+
+        if (!projectId) {
+            res.status(400).json({ error: 'Project ID is required' });
+            return;
+        }
+
+        const project = await prisma.project.findUnique({
+            where: { id: projectId },
+            include: {
+                editors: { where: { userId: userId } },
+                clients: { where: { userId: userId } },
+            },
+        });
+
+        if (!project) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
+
+        const isOwner = project.ownerId === userId;
+        const isEditor = project.editors.length > 0;
+        const isClient = project.clients.length > 0;
+
+        if (isOwner || isEditor || isClient) {
+            next();
+            return;
+        }
+
+        res.status(403).json({ error: 'Access denied: You are not part of this project' });
+    } catch (err) {
+        next(err);
+    }
 };

@@ -20,6 +20,9 @@ import {
     CheckCircle,
     RefreshCw,
     X,
+    Users,
+    UserPlus,
+    Shield,
 } from 'lucide-react';
 
 const FILE_TYPE_COLORS: Record<string, string> = {
@@ -28,15 +31,26 @@ const FILE_TYPE_COLORS: Record<string, string> = {
     final: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
 };
 
+import { useAuth } from '@/lib/auth-context';
+
 export default function ProjectDetailPage() {
     const { id } = useParams<{ id: string }>();
+    const { user } = useAuth();
     const router = useRouter();
     const [project, setProject] = useState<Project | null>(null);
     const [loading, setLoading] = useState(true);
     const [uploading, setUploading] = useState(false);
     const [uploadType, setUploadType] = useState<'raw' | 'export' | 'final'>('raw');
+
+    useEffect(() => {
+        if (user?.role === 'client') setUploadType('raw');
+        else if (user?.role === 'editor') setUploadType('export');
+    }, [user]);
     const [uploadError, setUploadError] = useState('');
     const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+    const [showAssignEditor, setShowAssignEditor] = useState(false);
+    const [showShareClient, setShowShareClient] = useState(false);
+    const [studioMembers, setStudioMembers] = useState<any[]>([]);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const fetchProject = async () => {
@@ -50,7 +64,18 @@ export default function ProjectDetailPage() {
         }
     };
 
-    useEffect(() => { fetchProject(); }, [id]);
+    const fetchStudioMembers = async () => {
+        if (user?.role !== 'owner') return;
+        try {
+            const res = await api.get('/studio/members');
+            setStudioMembers(res.data.members);
+        } catch { /* ignore */ }
+    };
+
+    useEffect(() => {
+        fetchProject();
+        fetchStudioMembers();
+    }, [id, user]);
 
     const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
@@ -140,7 +165,9 @@ export default function ProjectDetailPage() {
                             <div className="flex items-center gap-4 mt-2 text-xs text-slate-500">
                                 <span>Created {formatDate(project.createdAt)}</span>
                                 {project.deadline && <span>Due {formatDate(project.deadline)}</span>}
-                                {project.client && <span>Client: {project.client.name}</span>}
+                                {project.clients && project.clients.length > 0 && (
+                                    <span>Clients: {project.clients.map(c => c.user.name).join(', ')}</span>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -148,9 +175,11 @@ export default function ProjectDetailPage() {
                         <Link href={`/projects/${id}/review`} className="btn-secondary">
                             <Play className="w-4 h-4" /> Video Review
                         </Link>
-                        <button onClick={handleDeleteProject} className="btn-ghost text-red-400 hover:text-red-300 hover:bg-red-500/10">
-                            <Trash2 className="w-4 h-4" />
-                        </button>
+                        {user?.role === 'owner' && (
+                            <button onClick={handleDeleteProject} className="btn-ghost text-red-400 hover:text-red-300 hover:bg-red-500/10">
+                                <Trash2 className="w-4 h-4" />
+                            </button>
+                        )}
                     </div>
                 </div>
 
@@ -158,50 +187,52 @@ export default function ProjectDetailPage() {
                     {/* Left: Files */}
                     <div className="lg:col-span-2 space-y-4">
                         {/* Upload */}
-                        <div className="card border-slate-700">
-                            <h3 className="font-semibold text-white mb-4 flex items-center gap-2">
-                                <Upload className="w-4 h-4 text-cyan-400" /> Upload File
-                            </h3>
-                            {uploadError && (
-                                <div className="flex items-center gap-2 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-red-400 text-sm mb-4">
-                                    <AlertCircle className="w-4 h-4 shrink-0" /> {uploadError}
-                                </div>
-                            )}
-                            <div className="flex items-center gap-3">
-                                <div className="flex gap-1.5">
-                                    {(['raw', 'export', 'final'] as const).map((t) => (
-                                        <button
-                                            key={t}
-                                            onClick={() => setUploadType(t)}
-                                            className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize border transition-all ${uploadType === t
+                        {user?.role !== 'owner' && (
+                            <div className="card border-slate-700">
+                                <h3 className="font-semibold text-white mb-4 flex items-center gap-2">
+                                    <Upload className="w-4 h-4 text-cyan-400" /> Upload File
+                                </h3>
+                                {uploadError && (
+                                    <div className="flex items-center gap-2 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-red-400 text-sm mb-4">
+                                        <AlertCircle className="w-4 h-4 shrink-0" /> {uploadError}
+                                    </div>
+                                )}
+                                <div className="flex items-center gap-3">
+                                    <div className="flex gap-1.5">
+                                        {(user?.role === 'client' ? ['raw'] : ['export', 'final'] as const).map((t) => (
+                                            <button
+                                                key={t}
+                                                onClick={() => setUploadType(t as any)}
+                                                className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize border transition-all ${uploadType === t
                                                     ? FILE_TYPE_COLORS[t]
                                                     : 'bg-slate-800 text-slate-400 border-slate-700 hover:border-slate-600'
-                                                }`}
-                                        >
-                                            {t}
-                                        </button>
-                                    ))}
+                                                    }`}
+                                            >
+                                                {t}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <input
+                                        ref={fileInputRef}
+                                        type="file"
+                                        className="hidden"
+                                        onChange={handleUpload}
+                                        accept="video/*,image/*,.pdf,.zip"
+                                    />
+                                    <button
+                                        onClick={() => fileInputRef.current?.click()}
+                                        disabled={uploading}
+                                        className="btn-primary ml-auto disabled:opacity-50"
+                                    >
+                                        {uploading ? (
+                                            <><div className="w-4 h-4 border-2 border-slate-900 border-t-transparent rounded-full animate-spin" /> Uploading...</>
+                                        ) : (
+                                            <><Upload className="w-4 h-4" /> Choose File</>
+                                        )}
+                                    </button>
                                 </div>
-                                <input
-                                    ref={fileInputRef}
-                                    type="file"
-                                    className="hidden"
-                                    onChange={handleUpload}
-                                    accept="video/*,image/*,.pdf,.zip"
-                                />
-                                <button
-                                    onClick={() => fileInputRef.current?.click()}
-                                    disabled={uploading}
-                                    className="btn-primary ml-auto disabled:opacity-50"
-                                >
-                                    {uploading ? (
-                                        <><div className="w-4 h-4 border-2 border-slate-900 border-t-transparent rounded-full animate-spin" /> Uploading...</>
-                                    ) : (
-                                        <><Upload className="w-4 h-4" /> Choose File</>
-                                    )}
-                                </button>
                             </div>
-                        </div>
+                        )}
 
                         {/* File list */}
                         <div className="card border-slate-700">
@@ -233,22 +264,24 @@ export default function ProjectDetailPage() {
                                                 >
                                                     <Download className="w-3.5 h-3.5" />
                                                 </button>
-                                                {deleteConfirm === file.id ? (
-                                                    <div className="flex gap-1">
-                                                        <button onClick={() => handleDelete(file.id)} className="p-1.5 rounded-lg bg-red-500/20 text-red-400 hover:bg-red-500/30">
-                                                            <CheckCircle className="w-3.5 h-3.5" />
+                                                {user?.role !== 'client' && (
+                                                    deleteConfirm === file.id ? (
+                                                        <div className="flex gap-1">
+                                                            <button onClick={() => handleDelete(file.id)} className="p-1.5 rounded-lg bg-red-500/20 text-red-400 hover:bg-red-500/30">
+                                                                <CheckCircle className="w-3.5 h-3.5" />
+                                                            </button>
+                                                            <button onClick={() => setDeleteConfirm(null)} className="p-1.5 rounded-lg hover:bg-slate-700 text-slate-400">
+                                                                <X className="w-3.5 h-3.5" />
+                                                            </button>
+                                                        </div>
+                                                    ) : (
+                                                        <button
+                                                            onClick={() => setDeleteConfirm(file.id)}
+                                                            className="p-1.5 rounded-lg hover:bg-red-500/10 text-slate-400 hover:text-red-400 transition-all"
+                                                        >
+                                                            <Trash2 className="w-3.5 h-3.5" />
                                                         </button>
-                                                        <button onClick={() => setDeleteConfirm(null)} className="p-1.5 rounded-lg hover:bg-slate-700 text-slate-400">
-                                                            <X className="w-3.5 h-3.5" />
-                                                        </button>
-                                                    </div>
-                                                ) : (
-                                                    <button
-                                                        onClick={() => setDeleteConfirm(file.id)}
-                                                        className="p-1.5 rounded-lg hover:bg-red-500/10 text-slate-400 hover:text-red-400 transition-all"
-                                                    >
-                                                        <Trash2 className="w-3.5 h-3.5" />
-                                                    </button>
+                                                    )
                                                 )}
                                             </div>
                                         </div>
@@ -281,6 +314,92 @@ export default function ProjectDetailPage() {
                             </div>
                             {revisionDanger && (
                                 <p className="text-xs text-red-400 mt-2 text-center">Revision limit reached</p>
+                            )}
+                        </div>
+
+                        {/* Team Section */}
+                        <div className="card border-slate-700">
+                            <h3 className="font-semibold text-white mb-4 flex items-center gap-2 text-sm">
+                                <Users className="w-4 h-4 text-cyan-400" /> Team
+                                {user?.role === 'owner' && (
+                                    <button
+                                        onClick={() => setShowAssignEditor(true)}
+                                        className="ml-auto p-1 rounded-lg hover:bg-slate-800 text-cyan-400 transition-colors"
+                                        title="Assign Editor"
+                                    >
+                                        <UserPlus className="w-4 h-4" />
+                                    </button>
+                                )}
+                            </h3>
+                            {!project.editors?.length ? (
+                                <p className="text-xs text-slate-500 italic pb-2">No editors assigned yet.</p>
+                            ) : (
+                                <div className="space-y-2 mb-2">
+                                    {project.editors.map((e) => (
+                                        <div key={e.user.id} className="flex items-center gap-2 p-2 bg-slate-900/50 rounded-lg border border-slate-700/50">
+                                            <div className="w-6 h-6 rounded-full bg-slate-800 flex items-center justify-center text-[10px] text-slate-400 font-bold">
+                                                {e.user.name.charAt(0)}
+                                            </div>
+                                            <div className="flex-1 min-w-0">
+                                                <div className="text-xs text-white truncate">{e.user.name}</div>
+                                            </div>
+                                            {user?.role === 'owner' && (
+                                                <button
+                                                    onClick={async () => {
+                                                        await api.delete(`/projects/${id}/remove-editor/${e.user.id}`);
+                                                        fetchProject();
+                                                    }}
+                                                    className="p-1 text-slate-500 hover:text-red-400 transition-colors"
+                                                >
+                                                    <X className="w-3 h-3" />
+                                                </button>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Client Access Section */}
+                        <div className="card border-slate-700">
+                            <h3 className="font-semibold text-white mb-4 flex items-center gap-2 text-sm">
+                                <Shield className="w-4 h-4 text-cyan-400" /> Client Access
+                                {user?.role === 'owner' && (
+                                    <button
+                                        onClick={() => setShowShareClient(true)}
+                                        className="ml-auto p-1 rounded-lg hover:bg-slate-800 text-cyan-400 transition-colors"
+                                        title="Share with Client"
+                                    >
+                                        <UserPlus className="w-4 h-4" />
+                                    </button>
+                                )}
+                            </h3>
+                            {!project.clients?.length ? (
+                                <p className="text-xs text-slate-500 italic pb-2">Not shared with any clients.</p>
+                            ) : (
+                                <div className="space-y-2 mb-2">
+                                    {project.clients.map((c) => (
+                                        <div key={c.user.id} className="flex items-center gap-2 p-2 bg-slate-900/50 rounded-lg border border-slate-700/50">
+                                            <div className="w-6 h-6 rounded-full bg-slate-800 flex items-center justify-center text-[10px] text-slate-400 font-bold">
+                                                {c.user.name.charAt(0)}
+                                            </div>
+                                            <div className="flex-1 min-w-0">
+                                                <div className="text-xs text-white truncate">{c.user.name}</div>
+                                            </div>
+                                            {user?.role === 'owner' && (
+                                                <button
+                                                    onClick={async () => {
+                                                        await api.delete(`/projects/${id}/remove-client/${c.user.id}`);
+                                                        fetchProject();
+                                                    }}
+                                                    className="p-1 text-slate-500 hover:text-red-400 transition-colors"
+                                                >
+                                                    <X className="w-3 h-3" />
+                                                </button>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
                             )}
                         </div>
 
@@ -336,6 +455,83 @@ export default function ProjectDetailPage() {
                     </div>
                 </div>
             </div>
+            {/* Modals */}
+            {showAssignEditor && (
+                <AssignMemberModal
+                    title="Assign Editor"
+                    members={studioMembers.filter(m => m.role === 'editor')}
+                    onClose={() => setShowAssignEditor(false)}
+                    onAssign={async (userId) => {
+                        await api.post(`/projects/${id}/assign-editor`, { userId });
+                        fetchProject();
+                        setShowAssignEditor(false);
+                    }}
+                />
+            )}
+
+            {showShareClient && (
+                <AssignMemberModal
+                    title="Share with Client"
+                    members={studioMembers.filter(m => m.role === 'client')}
+                    onClose={() => setShowShareClient(false)}
+                    onAssign={async (userId) => {
+                        await api.post(`/projects/${id}/share-client`, { userId });
+                        fetchProject();
+                        setShowShareClient(false);
+                    }}
+                />
+            )}
         </AppLayout>
+    );
+}
+
+function AssignMemberModal({
+    title,
+    members,
+    onClose,
+    onAssign,
+}: {
+    title: string;
+    members: any[];
+    onClose: () => void;
+    onAssign: (userId: string) => Promise<void>;
+}) {
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+            <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
+                <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+                    <h3 className="text-lg font-bold text-white">{title}</h3>
+                    <button onClick={onClose} className="p-2 hover:bg-slate-800 rounded-xl text-slate-400">
+                        <X className="w-5 h-5" />
+                    </button>
+                </div>
+                <div className="p-6">
+                    {!members.length ? (
+                        <div className="text-center py-8">
+                            <Users className="w-12 h-12 text-slate-700 mx-auto mb-3" />
+                            <p className="text-slate-500 text-sm">No members found with this role in your studio.</p>
+                        </div>
+                    ) : (
+                        <div className="space-y-2 max-h-64 overflow-y-auto pr-2">
+                            {members.map((member) => (
+                                <button
+                                    key={member.id}
+                                    onClick={() => onAssign(member.id)}
+                                    className="w-full flex items-center gap-3 p-3 bg-slate-800/50 hover:bg-slate-800 border border-slate-700 hover:border-cyan-500/50 rounded-xl transition-all text-left"
+                                >
+                                    <div className="w-8 h-8 rounded-full bg-cyan-500/10 flex items-center justify-center text-xs text-cyan-400 font-bold">
+                                        {member.name.charAt(0)}
+                                    </div>
+                                    <div>
+                                        <div className="text-sm font-medium text-white">{member.name}</div>
+                                        <div className="text-xs text-slate-500">{member.email}</div>
+                                    </div>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            </div>
+        </div>
     );
 }

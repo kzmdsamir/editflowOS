@@ -4,6 +4,11 @@ import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
 
+// Handle BigInt serialization
+(BigInt.prototype as any).toJSON = function () {
+    return this.toString();
+};
+
 // Load env
 dotenv.config();
 
@@ -13,6 +18,7 @@ import projectRoutes from './routes/project.routes';
 import fileRoutes from './routes/file.routes';
 import commentRoutes from './routes/comment.routes';
 import paymentRoutes from './routes/payment.routes';
+import studioRoutes from './routes/studio.routes';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -45,6 +51,7 @@ app.use('/api/projects', projectRoutes);
 app.use('/api/files', fileRoutes);
 app.use('/api/comments', commentRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use('/api/studio', studioRoutes);
 
 // 404 handler
 app.use((_req, res) => {
