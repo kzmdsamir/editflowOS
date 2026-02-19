@@ -28,17 +28,30 @@ export const register = async (req: AuthRequest, res: Response, next: NextFuncti
         const hashedPassword = await bcrypt.hash(password, 12);
 
         const user = await prisma.$transaction(async (tx) => {
+            // Check for pending invite
+            const invite = await tx.studioInvite.findFirst({
+                where: { email, status: 'pending' },
+                orderBy: { createdAt: 'desc' }
+            });
+
             const newUser = await tx.user.create({
                 data: {
                     name,
                     email,
                     password: hashedPassword,
-                    role: role || 'editor',
-                    studioId: role !== 'owner' ? studioId : undefined,
+                    role: invite ? invite.role : (role || 'editor'),
+                    studioId: invite ? invite.studioId : (role !== 'owner' ? studioId : undefined),
                 },
             });
 
-            if (newUser.role === 'owner') {
+            if (invite) {
+                await tx.studioInvite.update({
+                    where: { id: invite.id },
+                    data: { status: 'accepted' }
+                });
+            }
+
+            if (newUser.role === 'owner' && !invite) {
                 const studio = await tx.studio.create({
                     data: {
                         name: `${name}'s Studio`,

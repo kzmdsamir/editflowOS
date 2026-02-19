@@ -70,10 +70,26 @@ model Studio {
   owner     User     @relation("StudioOwner", fields: [ownerId], references: [id])
   members   User[]   @relation("StudioMembers")
   projects  Project[]
+  invites   StudioInvite[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@map("studios")
+}
+
+model StudioInvite {
+  id        String   @id @default(uuid())
+  email     String
+  role      Role     @default(editor)
+  studioId  String
+  token     String   @unique
+  status    String   @default("pending") // pending, accepted
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  studio    Studio   @relation(fields: [studioId], references: [id])
+
+  @@map("studio_invites")
 }
 
 model Project {
