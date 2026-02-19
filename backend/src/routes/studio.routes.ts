@@ -4,6 +4,7 @@ import { authenticate } from '../middleware/auth.middleware';
 
 const router = Router();
 
+// Apply authentication to all studio routes
 router.use(authenticate);
 
 router.get('/members', getStudioMembers);
