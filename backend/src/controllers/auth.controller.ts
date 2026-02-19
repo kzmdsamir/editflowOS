@@ -49,6 +49,16 @@ export const register = async (req: AuthRequest, res: Response, next: NextFuncti
                     where: { id: invite.id },
                     data: { status: 'accepted' }
                 });
+
+                // Automatically assign to project if invite was project-specific
+                if (invite.projectId) {
+                    console.log(`[Register] Auto-assigning user ${newUser.id} to project ${invite.projectId}`);
+                    await tx.projectMember.upsert({
+                        where: { projectId_userId: { projectId: invite.projectId, userId: newUser.id } },
+                        update: { role: invite.role },
+                        create: { projectId: invite.projectId, userId: newUser.id, role: invite.role }
+                    });
+                }
             }
 
             if (newUser.role === 'owner' && !invite) {

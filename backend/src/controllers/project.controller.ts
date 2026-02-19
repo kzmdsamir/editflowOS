@@ -37,21 +37,16 @@ export const createProject = async (req: AuthRequest, res: Response, next: NextF
                 studioId,
                 deadline: deadline ? new Date(deadline) : null,
                 revisionLimit: revisionLimit ? parseInt(revisionLimit) : 3,
-                ...(editorId && {
-                    editors: {
-                        create: { userId: editorId }
-                    }
-                }),
-                ...(clientId && {
-                    clients: {
-                        create: { userId: clientId }
-                    }
-                })
+                members: {
+                    create: [
+                        ...(editorId ? [{ userId: editorId, role: 'editor' as const }] : []),
+                        ...(clientId ? [{ userId: clientId, role: 'client' as const }] : [])
+                    ]
+                }
             },
             include: {
                 owner: { select: { id: true, name: true, email: true } },
-                editors: { include: { user: { select: { id: true, name: true, email: true } } } },
-                clients: { include: { user: { select: { id: true, name: true, email: true } } } },
+                members: { include: { user: { select: { id: true, name: true, email: true } } } },
             },
         });
 
@@ -69,21 +64,16 @@ export const getProjects = async (req: AuthRequest, res: Response, next: NextFun
         const userId = req.user!.id;
         const role = req.user!.role;
 
-        let where: any = {};
-        if (role === 'owner') {
-            where = { ownerId: userId };
-        } else if (role === 'editor') {
-            where = { editors: { some: { userId: userId } } };
-        } else if (role === 'client') {
-            where = { clients: { some: { userId: userId } } };
-        }
-
         const projects = await prisma.project.findMany({
-            where,
+            where: {
+                OR: [
+                    { ownerId: userId },
+                    { members: { some: { userId } } }
+                ]
+            },
             include: {
                 owner: { select: { id: true, name: true, email: true } },
-                editors: { include: { user: { select: { id: true, name: true, email: true } } } },
-                clients: { include: { user: { select: { id: true, name: true, email: true } } } },
+                members: { include: { user: { select: { id: true, name: true, email: true } } } },
                 _count: { select: { files: true, comments: true } },
                 payment: { select: { status: true, amount: true } },
             },
@@ -106,14 +96,12 @@ export const getProject = async (req: AuthRequest, res: Response, next: NextFunc
                 id: projectId,
                 OR: [
                     { ownerId: userId },
-                    { editors: { some: { userId } } },
-                    { clients: { some: { userId } } }
+                    { members: { some: { userId } } }
                 ],
             },
             include: {
                 owner: { select: { id: true, name: true, email: true } },
-                editors: { include: { user: { select: { id: true, name: true, email: true } } } },
-                clients: { include: { user: { select: { id: true, name: true, email: true } } } },
+                members: { include: { user: { select: { id: true, name: true, email: true } } } },
                 files: true,
                 comments: {
                     include: { user: { select: { id: true, name: true, role: true } } },
@@ -210,12 +198,12 @@ export const assignEditor = async (req: AuthRequest, res: Response, next: NextFu
             return;
         }
 
-        await prisma.projectEditor.upsert({
+        await prisma.projectMember.upsert({
             where: {
                 projectId_userId: { projectId, userId }
             },
-            update: {},
-            create: { projectId, userId }
+            update: { role: 'editor' },
+            create: { projectId, userId, role: 'editor' }
         });
 
         res.json({ message: 'Editor assigned' });
@@ -237,8 +225,8 @@ export const removeEditor = async (req: AuthRequest, res: Response, next: NextFu
             return;
         }
 
-        await prisma.projectEditor.deleteMany({
-            where: { projectId, userId }
+        await prisma.projectMember.deleteMany({
+            where: { projectId, userId, role: 'editor' }
         });
 
         res.json({ message: 'Editor removed' });
@@ -261,12 +249,12 @@ export const shareClient = async (req: AuthRequest, res: Response, next: NextFun
             return;
         }
 
-        await prisma.projectClient.upsert({
+        await prisma.projectMember.upsert({
             where: {
                 projectId_userId: { projectId, userId }
             },
-            update: {},
-            create: { projectId, userId }
+            update: { role: 'client' },
+            create: { projectId, userId, role: 'client' }
         });
 
         res.json({ message: 'Project shared with client' });
@@ -288,8 +276,8 @@ export const removeClient = async (req: AuthRequest, res: Response, next: NextFu
             return;
         }
 
-        await prisma.projectClient.deleteMany({
-            where: { projectId, userId }
+        await prisma.projectMember.deleteMany({
+            where: { projectId, userId, role: 'client' }
         });
 
         res.json({ message: 'Client removed from project' });

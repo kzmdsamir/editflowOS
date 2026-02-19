@@ -89,8 +89,7 @@ export const authorizeProject = async (
         const project = await prisma.project.findUnique({
             where: { id: projectId },
             include: {
-                editors: { where: { userId: userId } },
-                clients: { where: { userId: userId } },
+                members: { where: { userId: userId } },
             },
         });
 
@@ -100,10 +99,9 @@ export const authorizeProject = async (
         }
 
         const isOwner = project.ownerId === userId;
-        const isEditor = project.editors.length > 0;
-        const isClient = project.clients.length > 0;
+        const isMember = project.members.length > 0;
 
-        if (isOwner || isEditor || isClient) {
+        if (isOwner || isMember) {
             next();
             return;
         }

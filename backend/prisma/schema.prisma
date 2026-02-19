@@ -56,11 +56,24 @@ model User {
   studio           Studio?          @relation("StudioMembers", fields: [studioId], references: [id])
   ownedStudio      Studio?          @relation("StudioOwner")
   ownedProjects    Project[]        @relation("ProjectOwner")
-  projectEditors   ProjectEditor[]
-  projectClients   ProjectClient[]
+  projectMembers   ProjectMember[]
   comments         Comment[]
+  notifications    Notification[]
 
   @@map("users")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  type      String   // invite, update, etc.
+  message   String   @db.Text
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
 }
 
 model Studio {
@@ -82,12 +95,14 @@ model StudioInvite {
   email     String
   role      Role     @default(editor)
   studioId  String
+  projectId String?
   token     String   @unique
   status    String   @default("pending") // pending, accepted
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   studio    Studio   @relation(fields: [studioId], references: [id])
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@map("studio_invites")
 }
@@ -108,35 +123,25 @@ model Project {
   // Relations
   owner         User            @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   studio        Studio?         @relation(fields: [studioId], references: [id])
-  editors       ProjectEditor[]
-  clients       ProjectClient[]
+  members       ProjectMember[]
   files         File[]
   comments      Comment[]
   payment       Payment?
+  invites       StudioInvite[]
 
   @@map("projects")
 }
 
-model ProjectEditor {
+model ProjectMember {
   id        String   @id @default(uuid())
   projectId String
   userId    String
+  role      Role     @default(editor)
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, userId])
-  @@map("project_editors")
-}
-
-model ProjectClient {
-  id        String   @id @default(uuid())
-  projectId String
-  userId    String
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([projectId, userId])
-  @@map("project_clients")
+  @@map("project_members")
 }
 
 model File {

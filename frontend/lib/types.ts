@@ -22,12 +22,19 @@ export interface Project {
     createdAt: string;
     updatedAt: string;
     owner?: { id: string; name: string; email: string };
-    editors?: { user: { id: string; name: string; email: string } }[];
-    clients?: { user: { id: string; name: string; email: string } }[];
+    members?: ProjectMember[];
     files?: ProjectFile[];
     comments?: Comment[];
     payment?: Payment | null;
     _count?: { files: number; comments: number };
+}
+
+export interface ProjectMember {
+    id: string;
+    projectId: string;
+    userId: string;
+    role: 'editor' | 'client';
+    user: { id: string; name: string; email: string };
 }
 
 export interface ProjectFile {

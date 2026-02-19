@@ -165,8 +165,8 @@ export default function ProjectDetailPage() {
                             <div className="flex items-center gap-4 mt-2 text-xs text-slate-500">
                                 <span>Created {formatDate(project.createdAt)}</span>
                                 {project.deadline && <span>Due {formatDate(project.deadline)}</span>}
-                                {project.clients && project.clients.length > 0 && (
-                                    <span>Clients: {project.clients.map(c => c.user.name).join(', ')}</span>
+                                {project.members && project.members.filter(m => m.role === 'client').length > 0 && (
+                                    <span>Clients: {project.members.filter(m => m.role === 'client').map(m => m.user.name).join(', ')}</span>
                                 )}
                             </div>
                         </div>
@@ -331,22 +331,22 @@ export default function ProjectDetailPage() {
                                     </button>
                                 )}
                             </h3>
-                            {!project.editors?.length ? (
+                            {!project.members?.filter(m => m.role === 'editor').length ? (
                                 <p className="text-xs text-slate-500 italic pb-2">No editors assigned yet.</p>
                             ) : (
                                 <div className="space-y-2 mb-2">
-                                    {project.editors.map((e) => (
-                                        <div key={e.user.id} className="flex items-center gap-2 p-2 bg-slate-900/50 rounded-lg border border-slate-700/50">
+                                    {project.members.filter(m => m.role === 'editor').map((m) => (
+                                        <div key={m.user.id} className="flex items-center gap-2 p-2 bg-slate-900/50 rounded-lg border border-slate-700/50">
                                             <div className="w-6 h-6 rounded-full bg-slate-800 flex items-center justify-center text-[10px] text-slate-400 font-bold">
-                                                {e.user.name.charAt(0)}
+                                                {m.user.name.charAt(0)}
                                             </div>
                                             <div className="flex-1 min-w-0">
-                                                <div className="text-xs text-white truncate">{e.user.name}</div>
+                                                <div className="text-xs text-white truncate">{m.user.name}</div>
                                             </div>
                                             {user?.role === 'owner' && (
                                                 <button
                                                     onClick={async () => {
-                                                        await api.delete(`/projects/${id}/remove-editor/${e.user.id}`);
+                                                        await api.delete(`/projects/${id}/remove-editor/${m.user.id}`);
                                                         fetchProject();
                                                     }}
                                                     className="p-1 text-slate-500 hover:text-red-400 transition-colors"
@@ -374,22 +374,22 @@ export default function ProjectDetailPage() {
                                     </button>
                                 )}
                             </h3>
-                            {!project.clients?.length ? (
+                            {!project.members?.filter(m => m.role === 'client').length ? (
                                 <p className="text-xs text-slate-500 italic pb-2">Not shared with any clients.</p>
                             ) : (
                                 <div className="space-y-2 mb-2">
-                                    {project.clients.map((c) => (
-                                        <div key={c.user.id} className="flex items-center gap-2 p-2 bg-slate-900/50 rounded-lg border border-slate-700/50">
+                                    {project.members.filter(m => m.role === 'client').map((m) => (
+                                        <div key={m.user.id} className="flex items-center gap-2 p-2 bg-slate-900/50 rounded-lg border border-slate-700/50">
                                             <div className="w-6 h-6 rounded-full bg-slate-800 flex items-center justify-center text-[10px] text-slate-400 font-bold">
-                                                {c.user.name.charAt(0)}
+                                                {m.user.name.charAt(0)}
                                             </div>
                                             <div className="flex-1 min-w-0">
-                                                <div className="text-xs text-white truncate">{c.user.name}</div>
+                                                <div className="text-xs text-white truncate">{m.user.name}</div>
                                             </div>
                                             {user?.role === 'owner' && (
                                                 <button
                                                     onClick={async () => {
-                                                        await api.delete(`/projects/${id}/remove-client/${c.user.id}`);
+                                                        await api.delete(`/projects/${id}/remove-client/${m.user.id}`);
                                                         fetchProject();
                                                     }}
                                                     className="p-1 text-slate-500 hover:text-red-400 transition-colors"
@@ -459,6 +459,7 @@ export default function ProjectDetailPage() {
             {showAssignEditor && (
                 <AssignMemberModal
                     title="Assign Editor"
+                    projectId={id}
                     members={studioMembers.filter(m => m.role === 'editor')}
                     onClose={() => setShowAssignEditor(false)}
                     onAssign={async (userId) => {
@@ -472,6 +473,7 @@ export default function ProjectDetailPage() {
             {showShareClient && (
                 <AssignMemberModal
                     title="Share with Client"
+                    projectId={id}
                     members={studioMembers.filter(m => m.role === 'client')}
                     onClose={() => setShowShareClient(false)}
                     onAssign={async (userId) => {
@@ -487,15 +489,40 @@ export default function ProjectDetailPage() {
 
 function AssignMemberModal({
     title,
+    projectId,
     members,
     onClose,
     onAssign,
 }: {
     title: string;
+    projectId: string;
     members: any[];
     onClose: () => void;
     onAssign: (userId: string) => Promise<void>;
 }) {
+    const [inviteEmail, setInviteEmail] = useState('');
+    const [inviting, setInviting] = useState(false);
+    const [error, setError] = useState('');
+    const [success, setSuccess] = useState('');
+
+    const handleInvite = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!inviteEmail) return;
+        setError('');
+        setSuccess('');
+        setInviting(true);
+        try {
+            const role = title.toLowerCase().includes('editor') ? 'editor' : 'client';
+            await api.post('/studio/invite', { email: inviteEmail, role, projectId });
+            setSuccess(`Invite sent to ${inviteEmail}!`);
+            setInviteEmail('');
+        } catch (err: any) {
+            setError(err.response?.data?.error || 'Failed to send invite');
+        } finally {
+            setInviting(false);
+        }
+    };
+
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
             <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
@@ -505,31 +532,63 @@ function AssignMemberModal({
                         <X className="w-5 h-5" />
                     </button>
                 </div>
-                <div className="p-6">
-                    {!members.length ? (
-                        <div className="text-center py-8">
-                            <Users className="w-12 h-12 text-slate-700 mx-auto mb-3" />
-                            <p className="text-slate-500 text-sm">No members found with this role in your studio.</p>
-                        </div>
-                    ) : (
-                        <div className="space-y-2 max-h-64 overflow-y-auto pr-2">
-                            {members.map((member) => (
+                <div className="p-6 space-y-6">
+                    {/* List Existing Members */}
+                    <div>
+                        <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Existing Studio Members</h4>
+                        {!members.length ? (
+                            <div className="text-center py-4 bg-slate-800/20 rounded-xl border border-dashed border-slate-700">
+                                <p className="text-slate-500 text-xs">No matching members in studio.</p>
+                            </div>
+                        ) : (
+                            <div className="space-y-2 max-h-48 overflow-y-auto pr-2 custom-scrollbar">
+                                {members.map((member) => (
+                                    <button
+                                        key={member.id}
+                                        onClick={() => onAssign(member.id)}
+                                        className="w-full flex items-center gap-3 p-3 bg-slate-800/50 hover:bg-slate-800 border border-slate-700 hover:border-cyan-500/50 rounded-xl transition-all text-left"
+                                    >
+                                        <div className="w-8 h-8 rounded-full bg-cyan-500/10 flex items-center justify-center text-xs text-cyan-400 font-bold">
+                                            {member.name.charAt(0)}
+                                        </div>
+                                        <div className="flex-1 min-w-0">
+                                            <div className="text-sm font-medium text-white truncate">{member.name}</div>
+                                            <div className="text-[10px] text-slate-500">{member.email}</div>
+                                        </div>
+                                        <span className="text-[10px] text-cyan-500 font-bold opacity-0 group-hover:opacity-100 uppercase tracking-tighter">Assign</span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="h-px bg-slate-800" />
+
+                    {/* Invite New Section */}
+                    <div>
+                        <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Invite via Email</h4>
+                        <form onSubmit={handleInvite} className="space-y-3">
+                            <div className="relative">
+                                <input
+                                    type="email"
+                                    placeholder="colleague@email.com"
+                                    value={inviteEmail}
+                                    onChange={(e) => setInviteEmail(e.target.value)}
+                                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-500 transition-all"
+                                    required
+                                />
                                 <button
-                                    key={member.id}
-                                    onClick={() => onAssign(member.id)}
-                                    className="w-full flex items-center gap-3 p-3 bg-slate-800/50 hover:bg-slate-800 border border-slate-700 hover:border-cyan-500/50 rounded-xl transition-all text-left"
+                                    type="submit"
+                                    disabled={inviting || !inviteEmail}
+                                    className="absolute right-1.5 top-1.5 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white rounded-lg text-xs font-semibold transition-all shadow-lg shadow-cyan-900/20"
                                 >
-                                    <div className="w-8 h-8 rounded-full bg-cyan-500/10 flex items-center justify-center text-xs text-cyan-400 font-bold">
-                                        {member.name.charAt(0)}
-                                    </div>
-                                    <div>
-                                        <div className="text-sm font-medium text-white">{member.name}</div>
-                                        <div className="text-xs text-slate-500">{member.email}</div>
-                                    </div>
+                                    {inviting ? '...' : 'Send'}
                                 </button>
-                            ))}
-                        </div>
-                    )}
+                            </div>
+                            {error && <p className="text-[10px] text-red-400 flex items-center gap-1"><AlertCircle className="w-3 h-3" /> {error}</p>}
+                            {success && <p className="text-[10px] text-emerald-400 flex items-center gap-1"><CheckCircle className="w-3 h-3" /> {success}</p>}
+                        </form>
+                    </div>
                 </div>
             </div>
         </div>
