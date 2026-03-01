@@ -40,5 +40,8 @@ Thumbs.db
 *.swp
 *.swo
 
+# storage
+storage/
+
 # Prisma
 /backend/prisma/migrations/
