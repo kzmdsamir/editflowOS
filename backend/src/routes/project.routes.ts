@@ -10,6 +10,7 @@ import {
     removeEditor,
     shareClient,
     removeClient,
+    submitRevision,
 } from '../controllers/project.controller';
 import { authenticate, requireRole, authorizeProject } from '../middleware/auth.middleware';
 import { checkRevisionLimit } from '../middleware/revision.middleware';
@@ -36,6 +37,9 @@ router.delete('/:projectId', authorizeProject, requireRole('owner'), deleteProje
 
 // POST /api/projects/:projectId/revision - increment revision count
 router.post('/:projectId/revision', authorizeProject, requireRole('owner', 'editor'), checkRevisionLimit, incrementRevision);
+
+// POST /api/projects/:projectId/submit-revision - submit feedback and publish drafts
+router.post('/:projectId/submit-revision', authorizeProject, requireRole('owner', 'client'), checkRevisionLimit, submitRevision);
 
 // Assignment routes
 router.post('/:projectId/assign-editor', authorizeProject, requireRole('owner'), assignEditor);

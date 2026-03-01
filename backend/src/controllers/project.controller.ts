@@ -102,7 +102,12 @@ export const getProject = async (req: AuthRequest, res: Response, next: NextFunc
             include: {
                 owner: { select: { id: true, name: true, email: true } },
                 members: { include: { user: { select: { id: true, name: true, email: true } } } },
-                files: true,
+                files: {
+                    include: {
+                        uploadedBy: { select: { id: true, name: true, role: true } },
+                    },
+                    orderBy: { createdAt: 'desc' as const },
+                },
                 comments: {
                     include: { user: { select: { id: true, name: true, role: true } } },
                     orderBy: { timestamp: 'asc' },
@@ -297,6 +302,39 @@ export const incrementRevision = async (req: AuthRequest, res: Response, next: N
         });
 
         res.json({ message: 'Revision incremented', ...project });
+    } catch (err) {
+        next(err);
+    }
+};
+
+export const submitRevision = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const { projectId } = req.params;
+        const userId = req.user!.id;
+
+        // 1. Publish all draft comments for this user
+        const { count } = await prisma.comment.updateMany({
+            where: { projectId, userId, isDraft: true },
+            data: { isDraft: false },
+        });
+
+        // 2. Demote all 'review' files back to 'export' so the Active Review Hero disappears
+        await prisma.file.updateMany({
+            where: { projectId, fileType: 'review' },
+            data: { fileType: 'export' },
+        });
+
+        // 3. Increment revision counter and reset project to active
+        const project = await prisma.project.update({
+            where: { id: projectId },
+            data: {
+                revisionUsed: { increment: 1 },
+                status: 'active'
+            },
+            select: { revisionUsed: true, revisionLimit: true, status: true },
+        });
+
+        res.json({ message: 'Revision submitted', commentsPublished: count, project });
     } catch (err) {
         next(err);
     }

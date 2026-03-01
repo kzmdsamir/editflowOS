@@ -25,6 +25,7 @@ enum SubscriptionPlan {
 enum FileType {
   raw
   export
+  review
   final
 }
 
@@ -59,6 +60,10 @@ model User {
   projectMembers   ProjectMember[]
   comments         Comment[]
   notifications    Notification[]
+  uploadedFiles    File[]           @relation("UserUploadedFiles")
+  chatMessages     ChatMessage[]
+  meetings         Meeting[]        @relation("MeetingCreator")
+  orders           Order[]          @relation("OrderClient")
 
   @@map("users")
 }
@@ -128,6 +133,9 @@ model Project {
   comments      Comment[]
   payment       Payment?
   invites       StudioInvite[]
+  chatMessages  ChatMessage[]
+  meetings      Meeting[]
+  orders        Order[]
 
   @@map("projects")
 }
@@ -145,17 +153,25 @@ model ProjectMember {
 }
 
 model File {
-  id        String   @id @default(uuid())
-  projectId String
-  fileType  FileType
-  filePath  String
-  fileName  String
-  mimeType  String?
-  size      BigInt
-  createdAt DateTime @default(now())
+  id            String   @id @default(uuid())
+  projectId     String
+  fileType      FileType
+  filePath      String
+  fileName      String
+  mimeType      String?
+  size          BigInt
+  notes         String?  @db.Text
+  externalLinks Json?
+  createdAt     DateTime @default(now())
 
-  // Relations
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // Relationships
+  parentId      String?  
+  parent        File?    @relation("FileAttachments", fields: [parentId], references: [id])
+  attachments   File[]   @relation("FileAttachments")
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  uploadedById  String?
+  uploadedBy    User?    @relation("UserUploadedFiles", fields: [uploadedById], references: [id])
+  orderFiles    Order[]  @relation("OrderRawFile")
 
   @@map("files")
 }
@@ -167,6 +183,7 @@ model Comment {
   timestamp   Float    // Video timestamp in seconds
   commentText String   @db.Text
   resolved    Boolean  @default(false)
+  isDraft     Boolean  @default(false)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -191,4 +208,53 @@ model Payment {
   project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@map("payments")
+}
+
+model ChatMessage {
+  id        String   @id @default(uuid())
+  projectId String
+  userId    String
+  text      String   @db.Text
+  createdAt DateTime @default(now())
+
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("chat_messages")
+}
+
+model Meeting {
+  id          String   @id @default(uuid())
+  projectId   String
+  createdById String
+  platform    String   // zoom | meet
+  scheduledAt DateTime
+  meetingLink String
+  notes       String?  @db.Text
+  status      String   @default("scheduled") // scheduled | completed | cancelled
+  createdAt   DateTime @default(now())
+
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy   User     @relation("MeetingCreator", fields: [createdById], references: [id])
+
+  @@map("meetings")
+}
+
+model Order {
+  id           String   @id @default(uuid())
+  projectId    String
+  clientId     String
+  title        String
+  description  String?  @db.Text
+  externalLink String?
+  status       String   @default("pending") // pending | in_progress | delivered | approved
+  rawFileId    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  client       User     @relation("OrderClient", fields: [clientId], references: [id])
+  rawFile      File?    @relation("OrderRawFile", fields: [rawFileId], references: [id])
+
+  @@map("orders")
 }

@@ -5,7 +5,7 @@ import prisma from '../lib/prisma';
 export const addComment = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
     try {
         const { projectId } = req.params;
-        const { timestamp, commentText } = req.body;
+        const { timestamp, commentText, isDraft } = req.body;
         const userId = req.user!.id;
 
         if (!commentText) {
@@ -23,7 +23,7 @@ export const addComment = async (req: AuthRequest, res: Response, next: NextFunc
         const project = await prisma.project.findFirst({
             where: {
                 id: projectId,
-                clients: { some: { userId } }, // Per matrix, only client adds comments
+                members: { some: { userId, role: 'client' } }, // Per matrix, only client adds comments
             },
         });
 
@@ -38,6 +38,7 @@ export const addComment = async (req: AuthRequest, res: Response, next: NextFunc
                 userId,
                 timestamp: parseFloat(timestamp) || 0,
                 commentText,
+                isDraft: isDraft === true,
             },
             include: {
                 user: { select: { id: true, name: true, role: true } },
@@ -60,8 +61,7 @@ export const getComments = async (req: AuthRequest, res: Response, next: NextFun
                 id: projectId,
                 OR: [
                     { ownerId: userId },
-                    { editors: { some: { userId } } },
-                    { clients: { some: { userId } } }
+                    { members: { some: { userId } } }
                 ],
             },
         });
@@ -72,7 +72,13 @@ export const getComments = async (req: AuthRequest, res: Response, next: NextFun
         }
 
         const comments = await prisma.comment.findMany({
-            where: { projectId },
+            where: {
+                projectId,
+                OR: [
+                    { isDraft: false },
+                    { isDraft: true, userId }
+                ]
+            },
             include: {
                 user: { select: { id: true, name: true, role: true } },
             },
@@ -97,7 +103,7 @@ export const resolveComment = async (req: AuthRequest, res: Response, next: Next
 
         const comment = await prisma.comment.findUnique({
             where: { id: commentId },
-            include: { project: { include: { editors: { where: { userId: req.user!.id } } } } }
+            include: { project: { include: { members: { where: { userId: req.user!.id, role: 'editor' } } } } }
         });
 
         if (!comment) {
@@ -106,7 +112,7 @@ export const resolveComment = async (req: AuthRequest, res: Response, next: Next
         }
 
         // Verify editor is assigned to this project
-        const isAssigned = comment.project.editors.length > 0;
+        const isAssigned = comment.project.members.length > 0;
         if (!isAssigned) {
             res.status(403).json({ error: 'Access denied: You are not assigned to this project' });
             return;

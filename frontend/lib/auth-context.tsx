@@ -39,7 +39,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.setItem('editflow_user', JSON.stringify(u));
         setToken(t);
         setUser(u);
-        router.push('/dashboard');
     };
 
     const register = async (name: string, email: string, password: string, role: string) => {
@@ -49,7 +48,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.setItem('editflow_user', JSON.stringify(u));
         setToken(t);
         setUser(u);
-        router.push('/dashboard');
     };
 
     const logout = () => {

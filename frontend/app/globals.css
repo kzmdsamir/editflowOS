@@ -6,14 +6,37 @@
 
 :root {
   --radius: 0.75rem;
-  --bg: #0f172a;
-  --card: #1e293b;
-  --border: #334155;
-  --accent: #06b6d4;
-  --accent-hover: #0891b2;
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+
+  /* ── Elevation System ── */
+  --bg:      #0A111A;   /* L0 — darkest canvas */
+  --surf-1:  #111827;   /* L1 — file rows, sidebar */
+  --surf-2:  #18212F;   /* L2 — hover states */
+  --surf-3:  #1E2A3A;   /* L3 — modals, elevated cards */
+
+  /* ── Text ── */
+  --text-primary:   #F9FAFB;                  /* file names, headings */
+  --text-secondary: rgba(255,255,255,0.45);   /* dates, sizes, empty states */
+  --text-muted:     rgba(255,255,255,0.22);   /* ultra-quiet labels */
+
+  /* ── Dividers ── */
+  --divider: rgba(255,255,255,0.05);
+
+  /* ── Accent ── */
+  --accent:       #06b6d4;
+  --accent-hover: #22d3ee;
+
+  /* ── Semantic badge colors ── */
+  --badge-raw-bg:    rgba(96,165,250,0.15);   /* blue */
+  --badge-raw-text:  #93C5FD;
+  --badge-exp-bg:    rgba(234,179,8,0.15);    /* amber */
+  --badge-exp-text:  #FDE047;
+  --badge-fin-bg:    rgba(52,211,153,0.15);   /* emerald */
+  --badge-fin-text:  #6EE7B7;
+
+  /* Legacy aliases (keep for existing components elsewhere) */
+  --card:   var(--surf-1);
+  --border: rgba(255,255,255,0.08);
+  --text-muted-old: rgba(255,255,255,0.22);
 }
 
 * {

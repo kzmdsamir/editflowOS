@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { getStudioMembers, getStudioProjects, inviteMember, acceptInvite, assignMemberToProject } from '../controllers/studio.controller';
-import { authenticate } from '../middleware/auth.middleware';
+import { authenticate, authenticateOptional } from '../middleware/auth.middleware';
 
 const router = Router();
 
 // Public accept route (frontend will handle auth)
-router.post('/accept-invite/:token', acceptInvite);
+router.post('/accept-invite/:token', authenticateOptional, acceptInvite);
 
 // Apply authentication to other studio routes
 router.use(authenticate);

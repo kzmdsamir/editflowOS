@@ -58,6 +58,50 @@ export const authenticate = async (
     }
 };
 
+export const authenticateOptional = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction
+): Promise<void> => {
+    try {
+        let token: string | undefined;
+        const authHeader = req.headers.authorization;
+
+        if (authHeader && authHeader.startsWith('Bearer ')) {
+            token = authHeader.split(' ')[1];
+        } else if (req.query.token) {
+            token = req.query.token as string;
+        }
+
+        if (!token) {
+            next();
+            return;
+        }
+
+        const secret = process.env.JWT_SECRET!;
+        const decoded = jwt.verify(token, secret) as { userId: string };
+
+        const user = await prisma.user.findUnique({
+            where: { id: decoded.userId },
+            select: { id: true, email: true, role: true, subscriptionPlan: true, studioId: true },
+        });
+
+        if (user) {
+            req.user = {
+                id: user.id,
+                email: user.email,
+                role: user.role,
+                subscriptionPlan: user.subscriptionPlan,
+                studioId: user.studioId,
+            };
+        }
+        next();
+    } catch {
+        next();
+    }
+};
+
+
 export const requireRole = (...roles: string[]) => {
     return (req: AuthRequest, res: Response, next: NextFunction): void => {
         if (!req.user) {

@@ -1,4 +1,5 @@
 import express from 'express';
+import http from 'http';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import path from 'path';
@@ -19,9 +20,17 @@ import fileRoutes from './routes/file.routes';
 import commentRoutes from './routes/comment.routes';
 import paymentRoutes from './routes/payment.routes';
 import studioRoutes from './routes/studio.routes';
+import chatRoutes from './routes/chat.routes';
+import meetingRoutes from './routes/meeting.routes';
+import orderRoutes from './routes/order.routes';
+import { initSocket } from './socket';
 
 const app = express();
+const httpServer = http.createServer(app);
 const PORT = process.env.PORT || 5000;
+
+// Initialize Socket.IO
+initSocket(httpServer);
 
 // Ensure storage directory exists
 const storagePath = process.env.STORAGE_PATH || './storage';
@@ -48,6 +57,9 @@ app.get('/health', (_req, res) => {
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/projects', projectRoutes);
+app.use('/api/projects', chatRoutes);
+app.use('/api/projects', meetingRoutes);
+app.use('/api/projects', orderRoutes);
 app.use('/api/files', fileRoutes);
 app.use('/api/comments', commentRoutes);
 app.use('/api/payments', paymentRoutes);
@@ -64,8 +76,9 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
     res.status(500).json({ error: err.message || 'Internal server error' });
 });
 
-app.listen(PORT, () => {
+httpServer.listen(PORT, () => {
     console.log(`🚀 EditFlow OS API running on http://localhost:${PORT}`);
+    console.log(`⚡ Socket.IO ready`);
 });
 
 export default app;

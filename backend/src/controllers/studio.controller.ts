@@ -136,7 +136,6 @@ export const acceptInvite = async (req: AuthRequest, res: Response, next: NextFu
                     }
                 });
 
-                // If project invite, create member record
                 if (invite.projectId) {
                     console.log(`Auto-assigning user ${userId} to project ${invite.projectId} with role ${invite.role}`);
                     await prisma.projectMember.upsert({
@@ -154,6 +153,7 @@ export const acceptInvite = async (req: AuthRequest, res: Response, next: NextFu
                 res.json({ message: 'Invitation accepted successfully' });
                 return;
             } else if (user && user.email !== invite.email) {
+                console.log(`Email mismatch in acceptInvite: user.email="${user.email}" vs invite.email="${invite.email}"`);
                 res.status(400).json({ error: 'This invitation was sent to a different email address' });
                 return;
             }

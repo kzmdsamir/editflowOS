@@ -40,11 +40,17 @@ export interface ProjectMember {
 export interface ProjectFile {
     id: string;
     projectId: string;
-    fileType: 'raw' | 'export' | 'final';
+    fileType: 'raw' | 'export' | 'review' | 'final';
     filePath: string;
     fileName: string;
     mimeType?: string;
     size: string;
+    notes?: string;
+    externalLinks?: { name: string; url: string }[];
+    attachments?: ProjectFile[];
+    parentId?: string;
+    uploadedById?: string;
+    uploadedBy?: { id: string; name: string; role: string };
     createdAt: string;
 }
 
@@ -55,6 +61,7 @@ export interface Comment {
     timestamp: number;
     commentText: string;
     resolved: boolean;
+    isDraft?: boolean;
     createdAt: string;
     user?: { id: string; name: string; role: string };
 }

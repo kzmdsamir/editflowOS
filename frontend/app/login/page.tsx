@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { Eye, EyeOff, Zap, AlertCircle } from 'lucide-react';
@@ -12,6 +13,9 @@ export default function LoginPage() {
     const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
+    const router = useRouter();
+    const searchParams = useSearchParams();
+    const redirectUrl = searchParams.get('redirect');
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -19,6 +23,7 @@ export default function LoginPage() {
         setLoading(true);
         try {
             await login(email, password);
+            router.push(redirectUrl || '/dashboard');
         } catch (err: unknown) {
             const msg =
                 (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
