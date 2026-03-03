@@ -15,6 +15,7 @@ import {
     Eye, Calendar, Film, FolderOpen, Star, Zap, MoreHorizontal, Package,
 } from 'lucide-react';
 import ClientOrders from '@/components/ClientOrders';
+import CollaborationPanel from '@/components/CollaborationPanel';
 
 // ─── Design Tokens ────────────────────────────────────────────────────────────
 
@@ -892,23 +893,39 @@ export default function ProjectDetailPage() {
 
                     {/* ── Right: Sidebar ── */}
                     <div className="border-l border-white/[0.04] pl-6">
-                        {/* Revisions */}
-                        <SidebarSection icon={<RefreshCw className="w-3.5 h-3.5 text-slate-500" />} label="Revisions">
-                            <div className="text-center py-2">
-                                <div className={`text-2xl font-bold tracking-tight ${revisionDanger ? 'text-red-400' : 'text-slate-100'}`}>
-                                    {project.revisionUsed}
-                                    <span className="text-slate-600 text-base font-normal">/{project.revisionLimit === 999 ? '∞' : project.revisionLimit}</span>
-                                </div>
-                                <div className="text-[11px] text-slate-600 mt-0.5">revisions used</div>
-                            </div>
-                            <div className="h-1 bg-white/5 rounded-full overflow-hidden mt-2">
-                                <div className={`h-full rounded-full transition-all duration-500 ${revisionDanger ? 'bg-red-500' : revisionPct > 70 ? 'bg-amber-400' : 'bg-cyan-500'}`}
-                                    style={{ width: `${revisionPct}%` }} />
-                            </div>
-                            {revisionDanger && <p className="text-[11px] text-red-400/80 mt-2 text-center">Revision limit reached</p>}
+                        {/* 1. Collaboration (Revisions + Comments merged) */}
+                        <SidebarSection icon={<MessageSquare className="w-3.5 h-3.5 text-slate-500" />} label="Collaboration">
+                            <CollaborationPanel
+                                projectId={id}
+                                comments={project.comments || []}
+                                revisionUsed={project.revisionUsed}
+                                revisionLimit={project.revisionLimit}
+                                userRole={user?.role || ''}
+                                userId={user?.id || ''}
+                                hasFinalFiles={finalFiles.length > 0}
+                                onRevisionSubmitted={fetchProject}
+                                onCommentResolved={(commentId) => {
+                                    // Optimistic resolve in local project state
+                                    setProject(prev => prev ? {
+                                        ...prev,
+                                        comments: (prev.comments || []).map(c =>
+                                            c.id === commentId ? { ...c, resolved: true } : c
+                                        )
+                                    } : prev);
+                                }}
+                            />
                         </SidebarSection>
 
-                        {/* Team */}
+                        {/* 2. Orders */}
+                        <SidebarSection icon={<Package className="w-3.5 h-3.5 text-slate-500" />} label="Orders">
+                            <ClientOrders
+                                projectId={id}
+                                userRole={user?.role || ''}
+                                userId={user?.id || ''}
+                            />
+                        </SidebarSection>
+
+                        {/* 3. Team */}
                         <SidebarSection icon={<Users className="w-3.5 h-3.5 text-slate-500" />} label="Team"
                             extra={user?.role === 'owner' && (
                                 <button onClick={() => setShowAssignEditor(true)}
@@ -934,7 +951,7 @@ export default function ProjectDetailPage() {
                                 </div>}
                         </SidebarSection>
 
-                        {/* Client Access */}
+                        {/* 4. Client Access */}
                         <SidebarSection icon={<Shield className="w-3.5 h-3.5 text-slate-500" />} label="Client Access"
                             extra={user?.role === 'owner' && (
                                 <button onClick={() => setShowShareClient(true)}
@@ -960,7 +977,7 @@ export default function ProjectDetailPage() {
                                 </div>}
                         </SidebarSection>
 
-                        {/* Payment */}
+                        {/* 5. Payment */}
                         <SidebarSection icon={<AlertCircle className="w-3.5 h-3.5 text-slate-500" />} label="Payment">
                             {project.payment ? (
                                 <div className="space-y-2">
@@ -975,40 +992,6 @@ export default function ProjectDetailPage() {
                                     {project.payment.note && <p className="text-[11px] text-slate-600 italic mt-1">{project.payment.note}</p>}
                                 </div>
                             ) : <p className="text-[11px] text-slate-600 italic">No payment record yet.</p>}
-                        </SidebarSection>
-
-                        {/* Client Orders */}
-                        <SidebarSection icon={<Package className="w-3.5 h-3.5 text-slate-500" />} label="Orders">
-                            <ClientOrders
-                                projectId={id}
-                                userRole={user?.role || ''}
-                                userId={user?.id || ''}
-                            />
-                        </SidebarSection>
-
-                        {/* Comments */}
-                        <SidebarSection icon={<MessageSquare className="w-3.5 h-3.5 text-slate-500" />} label="Comments">
-                            {project.comments?.length ? (
-                                <div className="space-y-2 max-h-44 overflow-y-auto">
-                                    {project.comments.slice(0, 5).map(c => (
-                                        <div key={c.id} className="rounded-xl bg-white/[0.03] border border-white/5 px-3 py-2.5">
-                                            <div className="flex items-center justify-between mb-1.5">
-                                                <span className="text-[11px] font-semibold text-slate-300">{c.user?.name}</span>
-                                                <span className="text-[10px] text-slate-600 font-mono">
-                                                    {Math.floor(c.timestamp / 60).toString().padStart(2, '0')}:{Math.floor(c.timestamp % 60).toString().padStart(2, '0')}
-                                                </span>
-                                            </div>
-                                            <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed">{c.commentText}</p>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : <p className="text-[11px] text-slate-600 italic">No comments yet.</p>}
-                            {finalFiles.length > 0 && (
-                                <Link href={`/projects/${id}/review`}
-                                    className="flex items-center gap-1.5 mt-3 h-7 px-3 rounded-lg w-full justify-center text-[11px] font-medium text-slate-500 hover:text-slate-200 hover:bg-white/5 transition-all border border-white/5 hover:border-white/10">
-                                    <Play className="w-3 h-3" /> Open Review
-                                </Link>
-                            )}
                         </SidebarSection>
                     </div>
                 </div>

@@ -1,6 +1,25 @@
 import { Response, NextFunction } from 'express';
 import { AuthRequest } from '../middleware/auth.middleware';
 import prisma from '../lib/prisma';
+import { getIO } from '../socket';
+
+const ORDER_STATUSES = ['pending', 'accepted', 'working', 'in_review', 'delivered', 'completed', 'archived', 'declined'];
+
+function emitOrderUpdate(projectId: string, event: string, data: unknown) {
+    try { getIO().to(`project:${projectId}`).emit(event, data); } catch { /* socket not init */ }
+}
+
+const orderInclude = {
+    client: { select: { id: true, name: true, role: true } },
+    rawFile: { select: { id: true, fileName: true, fileType: true } },
+    files: {
+        select: {
+            id: true, fileName: true, fileType: true,
+            mimeType: true, size: true, orderId: true,
+            uploadedById: true, createdAt: true,
+        },
+    },
+};
 
 // POST /projects/:projectId/orders
 export const createOrder = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
@@ -33,12 +52,10 @@ export const createOrder = async (req: AuthRequest, res: Response, next: NextFun
                 externalLink: externalLink?.trim() || null,
                 status: 'pending',
             },
-            include: {
-                client: { select: { id: true, name: true, role: true } },
-                rawFile: { select: { id: true, fileName: true, fileType: true } },
-            },
+            include: orderInclude,
         });
 
+        emitOrderUpdate(projectId, 'order:created', { order });
         res.status(201).json({ message: 'Order created', order });
     } catch (err) { next(err); }
 };
@@ -56,10 +73,7 @@ export const getOrders = async (req: AuthRequest, res: Response, next: NextFunct
 
         const orders = await prisma.order.findMany({
             where: { projectId },
-            include: {
-                client: { select: { id: true, name: true, role: true } },
-                rawFile: { select: { id: true, fileName: true, fileType: true } },
-            },
+            include: orderInclude,
             orderBy: { createdAt: 'desc' },
         });
 
@@ -67,7 +81,70 @@ export const getOrders = async (req: AuthRequest, res: Response, next: NextFunct
     } catch (err) { next(err); }
 };
 
-// PATCH /projects/:projectId/orders/:orderId
+// POST /projects/:projectId/orders/:orderId/accept — Owner only
+export const acceptOrder = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const { projectId, orderId } = req.params;
+        const userId = req.user!.id;
+        const role = req.user!.role;
+
+        if (role !== 'owner') {
+            res.status(403).json({ error: 'Only the studio owner can accept orders' });
+            return;
+        }
+
+        const project = await prisma.project.findFirst({ where: { id: projectId, ownerId: userId } });
+        if (!project) { res.status(403).json({ error: 'Access denied' }); return; }
+
+        const order = await prisma.order.findFirst({ where: { id: orderId, projectId } });
+        if (!order) { res.status(404).json({ error: 'Order not found' }); return; }
+        if (order.status !== 'pending') {
+            res.status(400).json({ error: `Cannot accept an order with status '${order.status}'` });
+            return;
+        }
+
+        const updated = await prisma.order.update({
+            where: { id: orderId },
+            data: { status: 'accepted', declineReason: null },
+            include: orderInclude,
+        });
+
+        emitOrderUpdate(projectId, 'order:accepted', { order: updated });
+        res.json({ message: 'Order accepted', order: updated });
+    } catch (err) { next(err); }
+};
+
+// POST /projects/:projectId/orders/:orderId/decline — Owner only
+export const declineOrder = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const { projectId, orderId } = req.params;
+        const userId = req.user!.id;
+        const role = req.user!.role;
+        const { reason } = req.body;
+
+        if (role !== 'owner') {
+            res.status(403).json({ error: 'Only the studio owner can decline orders' });
+            return;
+        }
+
+        const project = await prisma.project.findFirst({ where: { id: projectId, ownerId: userId } });
+        if (!project) { res.status(403).json({ error: 'Access denied' }); return; }
+
+        const order = await prisma.order.findFirst({ where: { id: orderId, projectId } });
+        if (!order) { res.status(404).json({ error: 'Order not found' }); return; }
+
+        const updated = await prisma.order.update({
+            where: { id: orderId },
+            data: { status: 'declined', declineReason: reason?.trim() || null },
+            include: orderInclude,
+        });
+
+        emitOrderUpdate(projectId, 'order:status_updated', { order: updated });
+        res.json({ message: 'Order declined', order: updated });
+    } catch (err) { next(err); }
+};
+
+// PATCH /projects/:projectId/orders/:orderId — status progression + metadata
 export const updateOrder = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
     try {
         const { orderId, projectId } = req.params;
@@ -75,10 +152,7 @@ export const updateOrder = async (req: AuthRequest, res: Response, next: NextFun
         const role = req.user!.role;
         const { status, title, description, externalLink, rawFileId } = req.body;
 
-        // Clients can only update their own orders; owners/editors can update status
-        const order = await prisma.order.findFirst({
-            where: { id: orderId, projectId },
-        });
+        const order = await prisma.order.findFirst({ where: { id: orderId, projectId } });
         if (!order) { res.status(404).json({ error: 'Order not found' }); return; }
 
         const isOwnerOrEditor = role === 'owner' || role === 'editor';
@@ -90,7 +164,13 @@ export const updateOrder = async (req: AuthRequest, res: Response, next: NextFun
         }
 
         const data: Record<string, unknown> = {};
-        if (status && isOwnerOrEditor) data.status = status;
+        if (status && isOwnerOrEditor) {
+            if (!ORDER_STATUSES.includes(status)) {
+                res.status(400).json({ error: `Invalid status '${status}'` });
+                return;
+            }
+            data.status = status;
+        }
         if (title && isCreator) data.title = title.trim();
         if (description !== undefined && isCreator) data.description = description?.trim() || null;
         if (externalLink !== undefined && isCreator) data.externalLink = externalLink?.trim() || null;
@@ -99,12 +179,10 @@ export const updateOrder = async (req: AuthRequest, res: Response, next: NextFun
         const updated = await prisma.order.update({
             where: { id: orderId },
             data,
-            include: {
-                client: { select: { id: true, name: true, role: true } },
-                rawFile: { select: { id: true, fileName: true, fileType: true } },
-            },
+            include: orderInclude,
         });
 
+        emitOrderUpdate(projectId, 'order:status_updated', { order: updated });
         res.json({ message: 'Order updated', order: updated });
     } catch (err) { next(err); }
 };

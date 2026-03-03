@@ -7,7 +7,7 @@ import fs from 'fs';
 export const uploadFile = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
     try {
         const { projectId } = req.params;
-        const { fileType, notes, externalLinks, parentId } = req.body;
+        const { fileType, notes, externalLinks, parentId, orderId } = req.body;
         const userId = req.user!.id;
 
         if (!req.file) {
@@ -51,6 +51,15 @@ export const uploadFile = async (req: AuthRequest, res: Response, next: NextFunc
             return;
         }
 
+        // Validate orderId belongs to this project (if provided)
+        if (orderId) {
+            const order = await prisma.order.findFirst({ where: { id: orderId, projectId } });
+            if (!order) {
+                res.status(400).json({ error: 'Order not found in this project' });
+                return;
+            }
+        }
+
         // Parse externalLinks if stringified
         let parsedLinks = null;
         if (externalLinks) {
@@ -62,12 +71,12 @@ export const uploadFile = async (req: AuthRequest, res: Response, next: NextFunc
         }
 
         // Store relative path only (avoids VARCHAR length overflow on long absolute paths)
-        const uploadDir = process.env.UPLOAD_DIR || './storage';
         const relativePath = path.relative(process.cwd(), req.file.path).replace(/\\/g, '/');
 
         const file = await prisma.file.create({
             data: {
                 projectId,
+                orderId: orderId || null,
                 fileType: fileType as 'raw' | 'export' | 'final',
                 filePath: relativePath,
                 fileName: req.file.originalname,

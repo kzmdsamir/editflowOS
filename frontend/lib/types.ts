@@ -75,3 +75,29 @@ export interface Payment {
     note?: string;
     createdAt: string;
 }
+
+export type OrderStatus =
+    | 'pending' | 'accepted' | 'working'
+    | 'in_review' | 'delivered' | 'completed'
+    | 'archived' | 'declined';
+
+export interface Order {
+    id: string;
+    projectId: string;
+    clientId: string;
+    title: string;
+    description?: string;
+    externalLink?: string;
+    status: OrderStatus;
+    declineReason?: string;
+    rawFileId?: string;
+    createdAt: string;
+    updatedAt: string;
+    client: { id: string; name: string; role: string };
+    rawFile?: { id: string; fileName: string; fileType: string } | null;
+    files?: {
+        id: string; fileName: string; fileType: string;
+        mimeType?: string; size: string; orderId?: string;
+        uploadedById?: string; createdAt: string;
+    }[];
+}
