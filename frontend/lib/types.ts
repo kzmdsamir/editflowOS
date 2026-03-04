@@ -85,6 +85,7 @@ export interface Order {
     id: string;
     projectId: string;
     clientId: string;
+    assignedEditorId?: string | null;
     title: string;
     description?: string;
     externalLink?: string;
@@ -94,6 +95,7 @@ export interface Order {
     createdAt: string;
     updatedAt: string;
     client: { id: string; name: string; role: string };
+    assignedEditor?: { id: string; name: string; role: string } | null;
     rawFile?: { id: string; fileName: string; fileType: string } | null;
     files?: {
         id: string; fileName: string; fileType: string;

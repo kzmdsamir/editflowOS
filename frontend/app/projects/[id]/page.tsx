@@ -12,7 +12,7 @@ import {
     ArrowLeft, FileVideo, Upload, Download, Trash2, MessageSquare,
     Play, Lock, AlertCircle, Shield, Link as LinkIcon, Plus, Edit2,
     CheckCircle, RefreshCw, X, Users, UserPlus, Clock,
-    Eye, Calendar, Film, FolderOpen, Star, Zap, MoreHorizontal, Package,
+    Eye, Calendar, Film, FolderOpen, Star, Zap, MoreHorizontal, Package, ArrowRight,
 } from 'lucide-react';
 import ClientOrders from '@/components/ClientOrders';
 import CollaborationPanel from '@/components/CollaborationPanel';
@@ -500,6 +500,12 @@ export default function ProjectDetailPage() {
     const [showShareClient, setShowShareClient] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
+    // Order-picker: clients must select which order to attach raw files to
+    const [clientOrders, setClientOrders] = useState<{ id: string; title: string; status: string }[]>([]);
+    const [showOrderPicker, setShowOrderPicker] = useState(false);
+    const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+    const [selectedOrderTitle, setSelectedOrderTitle] = useState<string>('');
+
     const [previewFile, setPreviewFile] = useState<ProjectFile | null>(null);
     const [editFile, setEditFile] = useState<ProjectFile | null>(null);
     const [deleteFile, setDeleteFile] = useState<ProjectFile | null>(null);
@@ -527,7 +533,17 @@ export default function ProjectDetailPage() {
         catch { /* ignore */ }
     }, [user]);
 
-    useEffect(() => { fetchProject(); fetchStudioMembers(); }, [fetchProject, fetchStudioMembers]);
+    const fetchClientOrders = useCallback(async () => {
+        if (user?.role !== 'client') return;
+        try {
+            const res = await api.get(`/projects/${id}/orders`);
+            setClientOrders((res.data.orders || []).filter((o: any) =>
+                !['declined', 'completed', 'archived'].includes(o.status)
+            ).map((o: any) => ({ id: o.id, title: o.title, status: o.status })));
+        } catch { /* ignore */ }
+    }, [id, user]);
+
+    useEffect(() => { fetchProject(); fetchStudioMembers(); fetchClientOrders(); }, [fetchProject, fetchStudioMembers, fetchClientOrders]);
 
     const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0]; if (!file) return;
@@ -539,12 +555,20 @@ export default function ProjectDetailPage() {
         if (!pendingFile) return;
         setUploading(true);
         const fd = new FormData();
-        fd.append('file', pendingFile); fd.append('fileType', uploadType);
+        fd.append('file', pendingFile);
+        fd.append('fileType', uploadType);
         if (uploadNotes.trim()) fd.append('notes', uploadNotes);
         if (uploadLinks.length) fd.append('externalLinks', JSON.stringify(uploadLinks.filter(l => l.name && l.url)));
+        // Attach orderId for clients uploading raw footage
+        if (selectedOrderId) fd.append('orderId', selectedOrderId);
         try {
             await api.post(`/files/${id}/upload`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-            setPendingFile(null); await fetchProject(); showToast('File uploaded.', 'success');
+            setPendingFile(null);
+            setSelectedOrderId(null);
+            setSelectedOrderTitle('');
+            await fetchProject();
+            await fetchClientOrders();
+            showToast('File uploaded.', 'success');
         } catch (err: any) { setUploadError(err.response?.data?.error || 'Upload failed'); }
         finally { setUploading(false); }
     };
@@ -615,7 +639,7 @@ export default function ProjectDetailPage() {
         <AppLayout>
             <div className="space-y-0">
                 {/* ── Header ── */}
-                <div className="flex items-start justify-between gap-4 pb-5">
+                <div className="flex items-start justify-between gap-4 pb-6">
                     <div className="flex items-start gap-3">
                         <Link href="/projects" className="mt-0.5 p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/5 transition-all">
                             <ArrowLeft className="w-4 h-4" />
@@ -623,28 +647,6 @@ export default function ProjectDetailPage() {
                         <div>
                             <div className="flex items-center gap-2.5 flex-wrap">
                                 <h2 className="text-lg font-bold text-white">{project.name}</h2>
-                                {/* Dynamic Status Stepper */}
-                                <div className="flex items-center gap-2 ml-4">
-                                    {['Brief', 'Drafting', 'In Review', 'Approved'].map((step, idx) => {
-                                        // Determine active step based on state
-                                        let activeStep = 'Brief';
-                                        if (project.status === 'completed') activeStep = 'Approved';
-                                        else if (project.status === 'review' || reviewFiles.length > 0) activeStep = 'In Review';
-                                        else if (editorWorkspaceFiles.length > 0) activeStep = 'Drafting';
-
-                                        const isActive = activeStep === step;
-                                        const isPast = ['Brief', 'Drafting', 'In Review', 'Approved'].indexOf(activeStep) > idx;
-
-                                        return (
-                                            <div key={idx} className="flex items-center gap-2 opacity-90">
-                                                <span className={`text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-full transition-all ${isActive ? 'bg-cyan-500 shadow-[0_0_12px_rgba(6,182,212,0.4)] text-slate-900 scale-105' : isPast ? 'bg-white/10 text-white' : 'text-slate-500'}`}>
-                                                    {step}
-                                                </span>
-                                                {idx < 3 && <span className={`h-px w-3 ${isPast ? 'bg-white/20' : 'bg-white/5'}`} />}
-                                            </div>
-                                        );
-                                    })}
-                                </div>
                                 {project.payment && (
                                     <span className={getStatusColor(project.payment.status)}>
                                         {project.payment.status === 'paid' ? <><CheckCircle className="w-3 h-3" /> paid</> : <><AlertCircle className="w-3 h-3" /> payment pending</>}
@@ -659,14 +661,21 @@ export default function ProjectDetailPage() {
                         </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                        {/* Schedule Meeting — always visible to owner/client */}
+                        {/* Invite Client — owner only, subtle secondary style */}
+                        {user?.role === 'owner' && (
+                            <button onClick={() => setShowShareClient(true)}
+                                className="flex items-center gap-1.5 h-8 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] active:scale-95 text-slate-400 hover:text-slate-200 font-medium text-xs transition-all">
+                                <UserPlus className="w-3.5 h-3.5" /> Invite Client
+                            </button>
+                        )}
+                        {/* Schedule Meeting */}
                         {(user?.role === 'owner' || user?.role === 'client') && (
                             <button onClick={() => setShowScheduleMeeting(true)}
                                 className="flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.10] border border-white/[0.08] active:scale-95 text-slate-300 hover:text-white font-medium text-xs transition-all">
                                 <Calendar className="w-3.5 h-3.5" /> Schedule Meeting
                             </button>
                         )}
-                        {/* Open Video Review Session — only when review files exist */}
+                        {/* Open Review Session */}
                         {(reviewFiles.length > 0 || finalFiles.length > 0) && (
                             <Link href={`/projects/${id}/review`}
                                 className="flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 active:scale-95 text-slate-900 font-semibold text-xs transition-all shadow-lg shadow-cyan-900/20">
@@ -743,7 +752,7 @@ export default function ProjectDetailPage() {
                                             <AlertCircle className="w-3.5 h-3.5 shrink-0" />{uploadError}
                                         </div>
                                     )}
-                                    <div className="flex items-center gap-3">
+                                    <div className="flex items-center gap-3 flex-wrap">
                                         <div className="flex gap-1.5">
                                             {(user?.role === 'client' ? ['raw'] : ['export', 'final']).map(t => (
                                                 <button key={t} onClick={() => setUploadType(t as any)} disabled={!!pendingFile}
@@ -752,11 +761,31 @@ export default function ProjectDetailPage() {
                                                 </button>
                                             ))}
                                         </div>
+
+                                        {/* Order tag — shown after order is selected */}
+                                        {user?.role === 'client' && selectedOrderId && (
+                                            <span className="flex items-center gap-1.5 h-6 px-2.5 rounded-lg text-[10px] font-semibold bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
+                                                <Package className="w-2.5 h-2.5" />
+                                                {selectedOrderTitle}
+                                                <button onClick={() => { setSelectedOrderId(null); setSelectedOrderTitle(''); }}
+                                                    className="ml-0.5 text-cyan-600 hover:text-red-400 transition-colors leading-none">✕</button>
+                                            </span>
+                                        )}
+
                                         <input ref={fileInputRef} type="file" className="hidden" onChange={handleFileSelect} accept="video/*,image/*,.pdf,.zip" />
                                         {!pendingFile && (
-                                            <button onClick={() => fileInputRef.current?.click()} disabled={uploading}
+                                            <button
+                                                onClick={() => {
+                                                    if (user?.role === 'client' && !selectedOrderId) {
+                                                        setShowOrderPicker(true);
+                                                    } else {
+                                                        fileInputRef.current?.click();
+                                                    }
+                                                }}
+                                                disabled={uploading}
                                                 className="ml-auto flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 active:scale-95 text-slate-900 font-semibold text-xs transition-all disabled:opacity-50">
-                                                <Upload className="w-3.5 h-3.5" /> Choose File
+                                                <Upload className="w-3.5 h-3.5" />
+                                                {user?.role === 'client' && !selectedOrderId ? 'Choose Order & File' : 'Choose File'}
                                             </button>
                                         )}
                                     </div>
@@ -768,11 +797,17 @@ export default function ProjectDetailPage() {
                                                 </div>
                                                 <span className="text-[11px] text-slate-600">{formatBytes(pendingFile.size)}</span>
                                             </div>
+                                            {selectedOrderTitle && (
+                                                <div className="flex items-center gap-1.5 text-[10px] text-cyan-400/70">
+                                                    <Package className="w-3 h-3" />
+                                                    Linked to order: <span className="font-semibold text-cyan-400 ml-0.5">{selectedOrderTitle}</span>
+                                                </div>
+                                            )}
                                             <textarea className="w-full bg-white/[0.04] border border-white/8 rounded-xl p-3 text-sm text-slate-200 placeholder:text-slate-600 focus:border-cyan-500/40 focus:outline-none min-h-[72px] resize-none transition-all"
                                                 placeholder="Notes, timestamps, instructions..."
                                                 value={uploadNotes} onChange={e => setUploadNotes(e.target.value)} />
                                             <div className="flex gap-2.5">
-                                                <button onClick={() => { setPendingFile(null); setUploadNotes(''); setUploadLinks([]); setUploadError(''); }}
+                                                <button onClick={() => { setPendingFile(null); setUploadNotes(''); setUploadLinks([]); setUploadError(''); setSelectedOrderId(null); setSelectedOrderTitle(''); }}
                                                     className="flex-1 h-8 rounded-xl text-sm font-medium text-slate-400 hover:text-slate-200 hover:bg-white/5 transition-all">Cancel</button>
                                                 <button onClick={confirmUpload} disabled={uploading}
                                                     className="flex-1 h-8 flex items-center justify-center gap-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 active:scale-95 text-slate-900 font-semibold text-sm transition-all disabled:opacity-50">
@@ -785,115 +820,41 @@ export default function ProjectDetailPage() {
                             </div>
                         )}
 
-                        {/* ── Client Submissions ── */}
-                        <div>
-                            <SectionHeader icon={<FolderOpen className="w-3.5 h-3.5 text-blue-400" />} label="Client Submissions" count={clientFiles.length} badge="raw" />
-                            <div className="mt-1">
-                                {clientFiles.length === 0 ? (
-                                    <div className="px-4 py-8 text-center text-slate-600 text-xs">No client uploads yet.</div>
-                                ) : (
-                                    <div>{clientFiles.map(f => <FileRow key={f.id} file={f} {...rowProps} />)}</div>
-                                )}
-                            </div>
+                        {/* ── Orders Panel (main content) ── */}
+                        <div className="rounded-2xl border border-white/[0.06] bg-white/[0.01] p-5">
+                            <ClientOrders
+                                projectId={id}
+                                userRole={user?.role || ''}
+                                userId={user?.id || ''}
+                            />
                         </div>
 
-                        {/* ── Editor Workspace (private — not visible to clients) ── */}
-                        {(user?.role === 'editor' || user?.role === 'owner') && (
+                        {/* ── Approved Deliverables (global, cross-order view) ── */}
+                        {finalFiles.length > 0 && (
                             <div>
-                                <div className="flex items-center gap-2 mb-1">
-                                    <SectionHeader icon={<Zap className="w-3.5 h-3.5 text-amber-400" />} label="Editor Workspace" count={editorWorkspaceFiles.length} badge="wip" />
-                                </div>
-                                {/* Context pill: client never sees this section */}
-                                <p className="px-1 mb-2 text-[10px]" style={{ color: 'rgba(255,255,255,0.25)' }}>
-                                    Private — only you and the studio owner can see files here. Upload exports here, then submit when ready.
-                                </p>
-                                <div className="mt-1">
-                                    {editorWorkspaceFiles.length === 0 ? (
-                                        <div className="px-4 py-8 text-center">
-                                            <Zap className="w-7 h-7 mx-auto mb-2" style={{ color: 'rgba(255,255,255,0.15)' }} />
-                                            <p className="text-xs font-medium" style={{ color: 'rgba(255,255,255,0.35)' }}>Your workspace is empty</p>
-                                            <p className="text-[11px] mt-1" style={{ color: 'rgba(255,255,255,0.20)' }}>Upload an export above. It stays private until you submit it for review.</p>
+                                <SectionHeader icon={<Star className="w-3.5 h-3.5 text-emerald-400" />} label="All Approved Deliverables" count={finalFiles.length} badge="final" />
+                                <div className="mt-1 rounded-xl border border-emerald-500/10 bg-emerald-400/[0.03] overflow-hidden">
+                                    {finalFiles.map((f, i) => (
+                                        <div key={f.id} className={i > 0 ? 'border-t border-emerald-500/8' : ''}>
+                                            <FileRow file={f} {...rowProps} />
                                         </div>
-                                    ) : (
-                                        <div className="space-y-1">
-                                            {editorWorkspaceFiles.map(f => (
-                                                <div key={f.id}>
-                                                    <FileRow file={f} {...rowProps} />
-                                                    {/* Submit for Review CTA — only on export files */}
-                                                    {f.fileType === 'export' && (
-                                                        <div className="flex items-center gap-2 px-4 pb-2.5">
-                                                            <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.04)' }} />
-                                                            <button
-                                                                onClick={() => {
-                                                                    if (confirm(`Submit "${f.fileName}" for client review? This will make it visible to the client.`)) {
-                                                                        handlePromoteToFinal(f);
-                                                                    }
-                                                                }}
-                                                                className="flex items-center gap-1.5 h-6 px-3 rounded-lg text-[10px] font-semibold transition-all active:scale-95"
-                                                                style={{ background: 'rgba(52,211,153,0.10)', color: '#6EE7B7', border: '1px solid rgba(52,211,153,0.15)' }}
-                                                                onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = 'rgba(52,211,153,0.18)'; }}
-                                                                onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = 'rgba(52,211,153,0.10)'; }}>
-                                                                <CheckCircle className="w-3 h-3" />
-                                                                Submit for Client Review
-                                                            </button>
-                                                            <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.04)' }} />
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
+                                    ))}
                                 </div>
+                                {(user?.role === 'client' || user?.role === 'owner') && (
+                                    <div className="mt-3">
+                                        <Link href={`/projects/${id}/review`}
+                                            className="flex items-center justify-center gap-2 w-full h-9 rounded-xl border border-emerald-500/20 bg-emerald-400/5 hover:bg-emerald-400/10 text-emerald-400 font-semibold text-xs transition-all active:scale-[0.99]">
+                                            <Play className="w-3.5 h-3.5" /> Open Full Review Session
+                                        </Link>
+                                    </div>
+                                )}
                             </div>
                         )}
-
-                        {/* ── Final Deliverables ── */}
-                        <div>
-                            <SectionHeader icon={<Star className="w-3.5 h-3.5 text-emerald-400" />} label="Approved Deliverables" count={finalFiles.length} badge="final" />
-                            <p className="px-1 mb-2 text-[10px]" style={{ color: 'rgba(255,255,255,0.25)' }}>
-                                {user?.role === 'editor' || user?.role === 'owner'
-                                    ? 'Client-approved deliverables. Ready for download.'
-                                    : 'Your approved final deliverables.'}
-                            </p>
-                            <div className="mt-1">
-                                {finalFiles.length === 0 ? (
-                                    <div className="px-4 py-10 text-center">
-                                        <Film className="w-8 h-8 mx-auto mb-2" style={{ color: 'rgba(255,255,255,0.12)' }} />
-                                        <p className="text-xs font-medium" style={{ color: 'rgba(255,255,255,0.35)' }}>
-                                            {user?.role === 'client' ? 'Nothing to review yet' : 'No deliverables submitted yet'}
-                                        </p>
-                                        <p className="text-[11px] mt-1" style={{ color: 'rgba(255,255,255,0.20)' }}>
-                                            {user?.role === 'client'
-                                                ? 'Your editor will submit their work here when ready for your feedback.'
-                                                : 'Upload an export in your workspace above, then use \'Submit for Client Review\' when ready.'}
-                                        </p>
-                                    </div>
-                                ) : (
-                                    <>
-                                        <div className="rounded-xl border border-emerald-500/10 bg-emerald-400/[0.03] overflow-hidden">
-                                            {finalFiles.map((f, i) => (
-                                                <div key={f.id} className={i > 0 ? 'border-t border-emerald-500/8' : ''}>
-                                                    <FileRow file={f} {...rowProps} />
-                                                </div>
-                                            ))}
-                                        </div>
-                                        {(user?.role === 'client' || user?.role === 'owner') && (
-                                            <div className="mt-3">
-                                                <Link href={`/projects/${id}/review`}
-                                                    className="flex items-center justify-center gap-2 w-full h-9 rounded-xl border border-emerald-500/20 bg-emerald-400/5 hover:bg-emerald-400/10 text-emerald-400 font-semibold text-xs transition-all active:scale-[0.99]">
-                                                    <Play className="w-3.5 h-3.5" /> Open Full Review Session
-                                                </Link>
-                                            </div>
-                                        )}
-                                    </>
-                                )}
-                            </div>
-                        </div>
                     </div>
 
                     {/* ── Right: Sidebar ── */}
                     <div className="border-l border-white/[0.04] pl-6">
-                        {/* 1. Collaboration (Revisions + Comments merged) */}
+                        {/* 1. Collaboration (Revisions + Comments) */}
                         <SidebarSection icon={<MessageSquare className="w-3.5 h-3.5 text-slate-500" />} label="Collaboration">
                             <CollaborationPanel
                                 projectId={id}
@@ -905,7 +866,6 @@ export default function ProjectDetailPage() {
                                 hasFinalFiles={finalFiles.length > 0}
                                 onRevisionSubmitted={fetchProject}
                                 onCommentResolved={(commentId) => {
-                                    // Optimistic resolve in local project state
                                     setProject(prev => prev ? {
                                         ...prev,
                                         comments: (prev.comments || []).map(c =>
@@ -914,67 +874,6 @@ export default function ProjectDetailPage() {
                                     } : prev);
                                 }}
                             />
-                        </SidebarSection>
-
-                        {/* 2. Orders */}
-                        <SidebarSection icon={<Package className="w-3.5 h-3.5 text-slate-500" />} label="Orders">
-                            <ClientOrders
-                                projectId={id}
-                                userRole={user?.role || ''}
-                                userId={user?.id || ''}
-                            />
-                        </SidebarSection>
-
-                        {/* 3. Team */}
-                        <SidebarSection icon={<Users className="w-3.5 h-3.5 text-slate-500" />} label="Team"
-                            extra={user?.role === 'owner' && (
-                                <button onClick={() => setShowAssignEditor(true)}
-                                    className="h-6 w-6 flex items-center justify-center rounded-lg text-slate-600 hover:text-cyan-400 hover:bg-cyan-400/8 transition-all active:scale-95">
-                                    <UserPlus className="w-3.5 h-3.5" />
-                                </button>
-                            )}>
-                            {!project.members?.filter(m => m.role === 'editor').length
-                                ? <p className="text-[11px] text-slate-600 italic">No editors assigned yet.</p>
-                                : <div className="space-y-1.5">
-                                    {project.members.filter(m => m.role === 'editor').map(m => (
-                                        <div key={m.user.id} className="flex items-center gap-2.5 py-1">
-                                            <div className="w-6 h-6 rounded-full bg-white/5 flex items-center justify-center text-[10px] text-slate-400 font-bold">{m.user.name.charAt(0)}</div>
-                                            <span className="text-xs text-slate-300 flex-1 min-w-0 truncate">{m.user.name}</span>
-                                            {user?.role === 'owner' && (
-                                                <button onClick={async () => { await api.delete(`/projects/${id}/remove-editor/${m.user.id}`); fetchProject(); }}
-                                                    className="text-slate-700 hover:text-red-400 transition-colors p-0.5 active:scale-95">
-                                                    <X className="w-3 h-3" />
-                                                </button>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>}
-                        </SidebarSection>
-
-                        {/* 4. Client Access */}
-                        <SidebarSection icon={<Shield className="w-3.5 h-3.5 text-slate-500" />} label="Client Access"
-                            extra={user?.role === 'owner' && (
-                                <button onClick={() => setShowShareClient(true)}
-                                    className="h-6 w-6 flex items-center justify-center rounded-lg text-slate-600 hover:text-cyan-400 hover:bg-cyan-400/8 transition-all active:scale-95">
-                                    <UserPlus className="w-3.5 h-3.5" />
-                                </button>
-                            )}>
-                            {!project.members?.filter(m => m.role === 'client').length
-                                ? <p className="text-[11px] text-slate-600 italic">Not shared with any clients.</p>
-                                : <div className="space-y-1.5">
-                                    {project.members.filter(m => m.role === 'client').map(m => (
-                                        <div key={m.user.id} className="flex items-center gap-2.5 py-1">
-                                            <div className="w-6 h-6 rounded-full bg-white/5 flex items-center justify-center text-[10px] text-slate-400 font-bold">{m.user.name.charAt(0)}</div>
-                                            <span className="text-xs text-slate-300 flex-1 min-w-0 truncate">{m.user.name}</span>
-                                            {user?.role === 'owner' && (
-                                                <button onClick={async () => { await api.delete(`/projects/${id}/remove-client/${m.user.id}`); fetchProject(); }}
-                                                    className="text-slate-700 hover:text-red-400 transition-colors p-0.5 active:scale-95">
-                                                    <X className="w-3 h-3" />
-                                                </button>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>}
                         </SidebarSection>
 
                         {/* 5. Payment */}
@@ -1015,7 +914,86 @@ export default function ProjectDetailPage() {
                     onClose={() => setShowShareClient(false)}
                     onAssign={async uid => { await api.post(`/projects/${id}/share-client`, { userId: uid }); fetchProject(); setShowShareClient(false); }} />
             )}
+            {/* Order picker — shown when client clicks Choose Order & File */}
+            {showOrderPicker && (
+                <OrderPickerModal
+                    orders={clientOrders}
+                    onSelect={(orderId, title) => {
+                        setSelectedOrderId(orderId);
+                        setSelectedOrderTitle(title);
+                        setShowOrderPicker(false);
+                        // Open file picker immediately after choosing
+                        setTimeout(() => fileInputRef.current?.click(), 50);
+                    }}
+                    onSkip={() => {
+                        setSelectedOrderId(null);
+                        setSelectedOrderTitle('');
+                        setShowOrderPicker(false);
+                        setTimeout(() => fileInputRef.current?.click(), 50);
+                    }}
+                    onClose={() => setShowOrderPicker(false)}
+                />
+            )}
         </AppLayout>
+    );
+}
+
+// ─── Order Picker Modal ───────────────────────────────────────────────────────
+
+const STATUS_DOT: Record<string, string> = {
+    pending: 'bg-amber-400', accepted: 'bg-cyan-400', working: 'bg-blue-400 animate-pulse',
+    in_review: 'bg-violet-400', delivered: 'bg-emerald-400', completed: 'bg-emerald-300',
+};
+
+function OrderPickerModal({ orders, onSelect, onSkip, onClose }: {
+    orders: { id: string; title: string; status: string }[];
+    onSelect: (id: string, title: string) => void;
+    onSkip: () => void;
+    onClose: () => void;
+}) {
+    return (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm" onClick={onClose}>
+            <div className="w-full max-w-sm bg-[#0E1521] border border-white/10 rounded-2xl shadow-2xl overflow-hidden"
+                onClick={e => e.stopPropagation()}>
+                <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.06]">
+                    <div className="flex items-center gap-2.5">
+                        <div className="w-7 h-7 rounded-xl bg-cyan-500/10 flex items-center justify-center">
+                            <Package className="w-3.5 h-3.5 text-cyan-400" />
+                        </div>
+                        <div>
+                            <h3 className="font-semibold text-white text-sm">Link File to an Order</h3>
+                            <p className="text-[10px] text-slate-500">Select which order this raw file belongs to.</p>
+                        </div>
+                    </div>
+                    <button onClick={onClose} className="p-1 text-slate-600 hover:text-white transition-colors">✕</button>
+                </div>
+                <div className="p-4 space-y-2 max-h-64 overflow-y-auto">
+                    {orders.length === 0 ? (
+                        <div className="text-center py-5">
+                            <Package className="w-6 h-6 mx-auto mb-1.5 text-slate-700" />
+                            <p className="text-xs text-slate-500">No active orders yet.</p>
+                            <p className="text-[10px] text-slate-700 mt-0.5">Create an order from the sidebar first.</p>
+                        </div>
+                    ) : (
+                        orders.map(o => (
+                            <button key={o.id} onClick={() => onSelect(o.id, o.title)}
+                                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-white/[0.05] border border-transparent hover:border-white/[0.07] transition-all group active:scale-[0.99]">
+                                <span className={`w-2 h-2 rounded-full shrink-0 ${STATUS_DOT[o.status] || 'bg-slate-600'}`} />
+                                <span className="flex-1 text-sm text-slate-200 font-medium truncate">{o.title}</span>
+                                <span className="text-[9px] font-bold uppercase tracking-wider text-slate-600 group-hover:text-cyan-500 transition-colors">{o.status}</span>
+                                <ArrowRight className="w-3 h-3 text-slate-700 group-hover:text-cyan-400 transition-colors shrink-0" />
+                            </button>
+                        ))
+                    )}
+                </div>
+                <div className="px-4 pb-4 pt-1 border-t border-white/[0.05]">
+                    <button onClick={onSkip}
+                        className="w-full flex items-center justify-center gap-1.5 h-8 rounded-xl text-xs font-medium text-slate-500 hover:text-slate-300 hover:bg-white/[0.04] border border-white/[0.05] hover:border-white/[0.08] transition-all">
+                        Skip — upload without linking to an order
+                    </button>
+                </div>
+            </div>
+        </div>
     );
 }
 

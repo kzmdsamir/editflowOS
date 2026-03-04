@@ -64,6 +64,7 @@ model User {
   chatMessages     ChatMessage[]
   meetings         Meeting[]        @relation("MeetingCreator")
   orders           Order[]          @relation("OrderClient")
+  assignedOrders   Order[]          @relation("OrderEditor")
 
   @@map("users")
 }
@@ -243,23 +244,25 @@ model Meeting {
 }
 
 model Order {
-  id            String   @id @default(uuid())
-  projectId     String
-  clientId      String
-  title         String
-  description   String?  @db.Text
-  externalLink  String?
-  status        String   @default("pending")
+  id                String   @id @default(uuid())
+  projectId         String
+  clientId          String
+  assignedEditorId  String?
+  title             String
+  description       String?  @db.Text
+  externalLink      String?
+  status            String   @default("pending")
   // status values: pending | accepted | working | in_review | delivered | completed | archived | declined
-  declineReason String?  @db.Text
-  rawFileId     String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  declineReason     String?  @db.Text
+  rawFileId         String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
-  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  client        User     @relation("OrderClient", fields: [clientId], references: [id])
-  rawFile       File?    @relation("OrderRawFile", fields: [rawFileId], references: [id])
-  files         File[]   @relation("OrderFiles")
+  project           Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  client            User     @relation("OrderClient", fields: [clientId], references: [id])
+  assignedEditor    User?    @relation("OrderEditor", fields: [assignedEditorId], references: [id])
+  rawFile           File?    @relation("OrderRawFile", fields: [rawFileId], references: [id])
+  files             File[]   @relation("OrderFiles")
 
   @@map("orders")
 }

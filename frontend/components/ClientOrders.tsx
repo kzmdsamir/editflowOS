@@ -5,11 +5,12 @@ import { Order, OrderStatus } from '@/lib/types';
 import {
     Plus, ChevronDown, ChevronUp, CheckCircle, XCircle, Clock,
     Package, Upload, Link as LinkIcon, Loader2, RefreshCw,
-    AlertTriangle, Trash2, Film, ExternalLink, ArrowRight,
+    AlertTriangle, Film, ExternalLink, ArrowRight, User, UserPlus,
+    Play, Eye, Download,
 } from 'lucide-react';
 import { io, Socket } from 'socket.io-client';
 
-// ─── Status Config ─────────────────────────────────────────────────────────────
+// ─── Status Config ──────────────────────────────────────────────────────────────
 
 const STATUS_CONFIG: Record<OrderStatus, { label: string; color: string; bg: string; border: string; dot: string }> = {
     pending: { label: 'Pending', color: 'text-amber-400', bg: 'rgba(245,158,11,0.1)', border: 'rgba(245,158,11,0.2)', dot: 'bg-amber-400' },
@@ -33,12 +34,31 @@ const STEPPER_STAGES: { key: OrderStatus; short: string }[] = [
 
 const STAGE_ORDER: OrderStatus[] = ['pending', 'accepted', 'working', 'in_review', 'delivered', 'completed', 'archived', 'declined'];
 
+function formatBytes(b: string | number) {
+    const n = Number(b);
+    if (n < 1024) return `${n}B`;
+    if (n < 1048576) return `${(n / 1024).toFixed(1)}KB`;
+    if (n < 1073741824) return `${(n / 1048576).toFixed(1)}MB`;
+    return `${(n / 1073741824).toFixed(2)}GB`;
+}
+
+function formatRelative(dateStr: string) {
+    const d = new Date(dateStr);
+    const diff = (Date.now() - d.getTime()) / 1000;
+    if (diff < 60) return 'just now';
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    return `${Math.floor(diff / 86400)}d ago`;
+}
+
+// ─── Small Reusables ───────────────────────────────────────────────────────────
+
 function StatusBadge({ status }: { status: OrderStatus }) {
     const cfg = STATUS_CONFIG[status] || STATUS_CONFIG.pending;
     return (
         <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider whitespace-nowrap"
             style={{ background: cfg.bg, border: `1px solid ${cfg.border}`, color: cfg.color }}>
-            <span className={`w-1.5 h-1.5 rounded-full ${cfg.dot}`} />
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dot}`} />
             {cfg.label}
         </span>
     );
@@ -48,16 +68,14 @@ function StatusStepper({ status }: { status: OrderStatus }) {
     if (status === 'declined' || status === 'archived') return null;
     const currentIdx = STEPPER_STAGES.findIndex(s => s.key === status);
     return (
-        <div className="flex items-center gap-0 overflow-x-auto pb-1 mt-2">
+        <div className="flex items-center gap-0 overflow-x-auto pb-1 mt-2 scrollbar-none">
             {STEPPER_STAGES.map((stage, idx) => {
                 const isPast = idx < currentIdx;
                 const isCurrent = idx === currentIdx;
                 return (
                     <div key={stage.key} className="flex items-center gap-0 shrink-0">
                         <div className={`flex items-center justify-center w-4 h-4 rounded-full text-[8px] font-bold transition-all ${isCurrent ? 'bg-cyan-500 text-slate-900 shadow-[0_0_8px_rgba(6,182,212,0.5)]' :
-                                isPast ? 'bg-white/20 text-white' :
-                                    'bg-white/5 text-slate-600'
-                            }`}>
+                                isPast ? 'bg-white/20 text-white' : 'bg-white/5 text-slate-600'}`}>
                             {isPast ? '✓' : idx + 1}
                         </div>
                         <span className={`ml-0.5 text-[8px] font-medium ${isCurrent ? 'text-cyan-400' : isPast ? 'text-slate-400' : 'text-slate-600'}`}>
@@ -130,7 +148,7 @@ function NewOrderModal({ projectId, onCreated, onClose }: {
                     <div>
                         <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Description</label>
                         <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3}
-                            placeholder="Style notes, references, what to edit, key timecodes..."
+                            placeholder="Style notes, references, key timecodes..."
                             className="w-full bg-white/[0.04] border border-white/[0.08] rounded-xl px-3 py-2.5 text-sm text-slate-200 placeholder:text-slate-600 focus:border-cyan-500/40 focus:outline-none transition-all resize-none" />
                     </div>
                     <div>
@@ -184,7 +202,7 @@ function DeclineModal({ orderId, projectId, onDeclined, onClose }: {
                 <div className="p-5 space-y-4">
                     <p className="text-slate-400 text-xs">Optionally provide a reason that will be visible to the client.</p>
                     <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3}
-                        placeholder="e.g. Scope too large, missing brief, out of service area..."
+                        placeholder="e.g. Scope too large, missing brief..."
                         className="w-full bg-white/[0.04] border border-white/[0.08] rounded-xl px-3 py-2.5 text-sm text-slate-200 placeholder:text-slate-600 focus:border-red-500/30 focus:outline-none transition-all resize-none" />
                     <div className="flex gap-2.5">
                         <button onClick={onClose} className="flex-1 px-4 py-2.5 rounded-xl text-sm font-medium text-slate-400 hover:bg-white/5 transition-all">Cancel</button>
@@ -200,6 +218,69 @@ function DeclineModal({ orderId, projectId, onDeclined, onClose }: {
     );
 }
 
+// ─── Assign Editor Modal ────────────────────────────────────────────────────────
+
+function AssignEditorModal({ projectId, orderId, currentEditorId, onAssigned, onClose }: {
+    projectId: string; orderId: string; currentEditorId?: string | null;
+    onAssigned: (order: Order) => void; onClose: () => void;
+}) {
+    const [editors, setEditors] = useState<{ id: string; name: string; email: string }[]>([]);
+    const [assigning, setAssigning] = useState(false);
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        api.get('/studio/members').then(res => {
+            setEditors((res.data.members || []).filter((m: any) => m.role === 'editor'));
+        }).catch(() => { }).finally(() => setLoading(false));
+    }, []);
+
+    const assign = async (editorId: string | null) => {
+        setAssigning(true);
+        try {
+            const res = await api.post(`/projects/${projectId}/orders/${orderId}/assign-editor`, { editorId });
+            onAssigned(res.data.order);
+        } catch { /* ignore */ } finally { setAssigning(false); onClose(); }
+    };
+
+    return (
+        <div className="fixed inset-0 z-[210] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={onClose}>
+            <div className="w-full max-w-sm bg-[#0E1521] border border-white/10 rounded-2xl shadow-2xl overflow-hidden"
+                onClick={e => e.stopPropagation()}>
+                <div className="px-5 py-4 border-b border-white/[0.06] flex items-center gap-2.5">
+                    <UserPlus className="w-4 h-4 text-cyan-400" />
+                    <h3 className="font-semibold text-white text-sm">Assign Editor</h3>
+                </div>
+                <div className="p-4 space-y-2 max-h-64 overflow-y-auto">
+                    {loading ? <Loader2 className="w-4 h-4 animate-spin mx-auto text-slate-500 my-4" /> : editors.length === 0 ? (
+                        <p className="text-[11px] text-slate-600 text-center py-4">No editors in studio yet.</p>
+                    ) : editors.map(e => (
+                        <button key={e.id} onClick={() => assign(e.id)} disabled={assigning}
+                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all group border ${e.id === currentEditorId ? 'border-cyan-500/30 bg-cyan-500/5' : 'border-transparent hover:bg-white/[0.04]'
+                                }`}>
+                            <div className="w-7 h-7 rounded-full bg-cyan-400/10 flex items-center justify-center text-xs text-cyan-400 font-bold shrink-0">
+                                {e.name.charAt(0).toUpperCase()}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                                <p className="text-sm font-medium text-slate-200 truncate">{e.name}</p>
+                                <p className="text-[10px] text-slate-600 truncate">{e.email}</p>
+                            </div>
+                            {e.id === currentEditorId && <CheckCircle className="w-3.5 h-3.5 text-cyan-400 shrink-0" />}
+                        </button>
+                    ))}
+                </div>
+                {currentEditorId && (
+                    <div className="px-4 pb-4 pt-1 border-t border-white/[0.05]">
+                        <button onClick={() => assign(null)} disabled={assigning}
+                            className="w-full flex items-center justify-center h-7 rounded-xl text-[11px] font-medium text-slate-500 hover:text-red-400 hover:bg-red-400/5 border border-white/[0.05] transition-all">
+                            Remove assignment
+                        </button>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
 // ─── Order Card ─────────────────────────────────────────────────────────────────
 
 function OrderCard({ order, userRole, userId, projectId, onUpdate }: {
@@ -208,18 +289,25 @@ function OrderCard({ order, userRole, userId, projectId, onUpdate }: {
 }) {
     const [expanded, setExpanded] = useState(false);
     const [showDeclineModal, setShowDeclineModal] = useState(false);
+    const [showAssignEditor, setShowAssignEditor] = useState(false);
     const [accepting, setAccepting] = useState(false);
     const [updatingStatus, setUpdatingStatus] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const exportInputRef = useRef<HTMLInputElement>(null);
     const [uploading, setUploading] = useState(false);
     const [uploadError, setUploadError] = useState('');
-    const [linkInput, setLinkInput] = useState('');
-    const [addingLink, setAddingLink] = useState(false);
 
     const cfg = STATUS_CONFIG[order.status] || STATUS_CONFIG.pending;
     const isOwner = userRole === 'owner';
+    const isEditor = userRole === 'editor';
     const isClient = userRole === 'client';
     const isCreator = order.clientId === userId;
+
+    const rawFiles = (order.files || []).filter(f => f.fileType === 'raw');
+    const reviewFiles = (order.files || []).filter(f => f.fileType === 'review' || f.fileType === 'export');
+    const finalFiles = (order.files || []).filter(f => f.fileType === 'final');
+    const totalFiles = (order.files || []).length;
+    const lastActivity = order.updatedAt > order.createdAt ? order.updatedAt : order.createdAt;
 
     const handleAccept = async () => {
         setAccepting(true);
@@ -237,51 +325,88 @@ function OrderCard({ order, userRole, userId, projectId, onUpdate }: {
         } catch { /* ignore */ } finally { setUpdatingStatus(false); }
     };
 
-    const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0]; if (!file) return;
+    const uploadFile = async (file: File, fileType: 'raw' | 'export') => {
         setUploading(true); setUploadError('');
         const fd = new FormData();
         fd.append('file', file);
-        fd.append('fileType', 'raw');
+        fd.append('fileType', fileType);
         fd.append('orderId', order.id);
         try {
             await api.post(`/files/${projectId}/upload`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-            // Refresh order
             const res = await api.get(`/projects/${projectId}/orders`);
             const updated = res.data.orders.find((o: Order) => o.id === order.id);
             if (updated) onUpdate(updated);
         } catch (err: any) {
             setUploadError(err.response?.data?.error || 'Upload failed');
-        } finally { setUploading(false); if (fileInputRef.current) fileInputRef.current.value = ''; }
+        } finally {
+            setUploading(false);
+            if (fileInputRef.current) fileInputRef.current.value = '';
+            if (exportInputRef.current) exportInputRef.current.value = '';
+        }
     };
 
-    const rawFiles = (order.files || []).filter(f => f.fileType === 'raw');
-    const deliveredFiles = (order.files || []).filter(f => f.fileType === 'final');
+    const handleApprove = async (fileId: string) => {
+        try {
+            await api.patch(`/files/${fileId}`, { fileType: 'final' });
+            const res = await api.get(`/projects/${projectId}/orders`);
+            const updated = res.data.orders.find((o: Order) => o.id === order.id);
+            if (updated) onUpdate(updated);
+        } catch { /* ignore */ }
+    };
+
+    const getStreamUrl = (fileId: string) => {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('editflow_token') : '';
+        const base = process.env.NEXT_PUBLIC_API_URL?.replace('/api', '') || '';
+        return `${base}/api/files/${fileId}/stream${token ? `?token=${token}` : ''}`;
+    };
 
     return (
         <>
-            <div className="rounded-xl border transition-all duration-200"
-                style={{ background: 'rgba(255,255,255,0.015)', borderColor: expanded ? cfg.border : 'rgba(255,255,255,0.07)' }}>
-                {/* Card Header */}
-                <button
-                    onClick={() => setExpanded(!expanded)}
-                    className="w-full flex items-start gap-3 px-3 py-3 text-left transition-all hover:bg-white/[0.02] rounded-xl">
+            {/* ── Card ── */}
+            <div className="rounded-2xl border transition-all duration-200"
+                style={{
+                    background: 'rgba(255,255,255,0.015)',
+                    borderColor: expanded ? cfg.border : 'rgba(255,255,255,0.07)',
+                }}>
+
+                {/* ── Collapsed Header ── */}
+                <button onClick={() => setExpanded(!expanded)}
+                    className="w-full flex items-start gap-3 px-4 py-3.5 text-left transition-all hover:bg-white/[0.02] rounded-2xl">
+                    {/* Status dot */}
+                    <span className={`mt-1 w-2 h-2 rounded-full shrink-0 ${cfg.dot}`} />
                     <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-semibold text-slate-200 truncate">{order.title}</span>
+                            <span className="text-sm font-semibold text-slate-100 truncate">{order.title}</span>
                             <StatusBadge status={order.status} />
                         </div>
-                        {order.description && (
-                            <p className="text-[10px] text-slate-500 mt-0.5 line-clamp-1">{order.description}</p>
-                        )}
+                        {/* Meta row: editor chip + file count + time */}
+                        <div className="flex items-center gap-3 mt-1.5 flex-wrap">
+                            {order.assignedEditor ? (
+                                <span className="flex items-center gap-1 text-[10px] text-slate-400">
+                                    <div className="w-3.5 h-3.5 rounded-full bg-cyan-400/20 flex items-center justify-center text-[7px] text-cyan-400 font-bold">
+                                        {order.assignedEditor.name.charAt(0)}
+                                    </div>
+                                    {order.assignedEditor.name}
+                                </span>
+                            ) : isOwner ? (
+                                <span className="text-[10px] text-slate-600 italic">No editor assigned</span>
+                            ) : null}
+                            <span className="text-[10px] text-slate-600">
+                                {totalFiles} file{totalFiles !== 1 ? 's' : ''}
+                            </span>
+                            <span className="text-[10px] text-slate-600">{formatRelative(lastActivity)}</span>
+                        </div>
                         <StatusStepper status={order.status} />
                     </div>
-                    {expanded ? <ChevronUp className="w-3.5 h-3.5 text-slate-500 mt-0.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 text-slate-500 mt-0.5 shrink-0" />}
+                    {expanded
+                        ? <ChevronUp className="w-3.5 h-3.5 text-slate-500 mt-0.5 shrink-0" />
+                        : <ChevronDown className="w-3.5 h-3.5 text-slate-500 mt-0.5 shrink-0" />
+                    }
                 </button>
 
-                {/* Expanded Body */}
+                {/* ── Expanded Body ── */}
                 {expanded && (
-                    <div className="px-3 pb-3 space-y-3 border-t border-white/[0.05] pt-3">
+                    <div className="px-4 pb-4 space-y-4 border-t border-white/[0.05] pt-4">
 
                         {/* Decline Reason */}
                         {order.status === 'declined' && order.declineReason && (
@@ -291,22 +416,37 @@ function OrderCard({ order, userRole, userId, projectId, onUpdate }: {
                             </div>
                         )}
 
-                        {/* Owner Accept/Decline Actions */}
+                        {/* Order description */}
+                        {order.description && (
+                            <p className="text-xs text-slate-400 leading-relaxed">{order.description}</p>
+                        )}
+
+                        {/* External Drive Link */}
+                        {order.externalLink && (
+                            <a href={order.externalLink} target="_blank" rel="noopener noreferrer"
+                                className="flex items-center gap-2 bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-2 hover:bg-white/[0.05] transition-colors">
+                                <LinkIcon className="w-3 h-3 text-cyan-400 shrink-0" />
+                                <span className="text-[11px] text-cyan-400 hover:text-cyan-300 truncate flex-1">View Source Files</span>
+                                <ExternalLink className="w-2.5 h-2.5 text-slate-600 shrink-0" />
+                            </a>
+                        )}
+
+                        {/* ── Owner: Accept / Decline ── */}
                         {isOwner && order.status === 'pending' && (
                             <div className="flex gap-2">
                                 <button onClick={handleAccept} disabled={accepting}
-                                    className="flex-1 flex items-center justify-center gap-1.5 h-8 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-900 font-bold text-xs transition-all disabled:opacity-50">
+                                    className="flex-1 flex items-center justify-center gap-1.5 h-9 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-900 font-bold text-xs transition-all disabled:opacity-50">
                                     {accepting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle className="w-3.5 h-3.5" />}
                                     Accept Order
                                 </button>
                                 <button onClick={() => setShowDeclineModal(true)}
-                                    className="flex-1 flex items-center justify-center gap-1.5 h-8 rounded-xl bg-white/5 border border-red-400/20 hover:bg-red-400/8 text-red-400 font-semibold text-xs transition-all active:scale-95">
+                                    className="flex-1 flex items-center justify-center gap-1.5 h-9 rounded-xl bg-white/5 border border-red-400/20 hover:bg-red-400/8 text-red-400 font-semibold text-xs transition-all active:scale-95">
                                     <XCircle className="w-3.5 h-3.5" /> Decline
                                 </button>
                             </div>
                         )}
 
-                        {/* Owner Status Advancement */}
+                        {/* ── Owner: Status Advancement ── */}
                         {isOwner && ['accepted', 'working', 'in_review', 'delivered'].includes(order.status) && (
                             <div>
                                 <p className="text-[9px] font-semibold text-slate-600 uppercase tracking-wider mb-1.5">Advance Status</p>
@@ -325,32 +465,47 @@ function OrderCard({ order, userRole, userId, projectId, onUpdate }: {
                             </div>
                         )}
 
-                        {/* External Drive Link */}
-                        {order.externalLink && (
-                            <div className="flex items-center gap-2 bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-2">
-                                <LinkIcon className="w-3 h-3 text-cyan-400 shrink-0" />
-                                <a href={order.externalLink} target="_blank" rel="noopener noreferrer"
-                                    className="text-[10px] text-cyan-400 hover:text-cyan-300 hover:underline truncate flex-1">
-                                    View Raw Files
-                                </a>
-                                <ExternalLink className="w-2.5 h-2.5 text-slate-600 shrink-0" />
+                        {/* ── TEAM Section (Owner only) ── */}
+                        {isOwner && (
+                            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                                <div className="flex items-center justify-between mb-2">
+                                    <p className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">Editor Assignment</p>
+                                    <button onClick={() => setShowAssignEditor(true)}
+                                        className="flex items-center gap-1 h-5 px-2 rounded-md text-[9px] font-semibold text-cyan-400 bg-cyan-400/8 border border-cyan-400/15 hover:bg-cyan-400/15 transition-all">
+                                        <UserPlus className="w-2.5 h-2.5" />
+                                        {order.assignedEditor ? 'Change' : 'Assign'}
+                                    </button>
+                                </div>
+                                {order.assignedEditor ? (
+                                    <div className="flex items-center gap-2">
+                                        <div className="w-6 h-6 rounded-full bg-cyan-400/15 flex items-center justify-center text-[10px] text-cyan-400 font-bold">
+                                            {order.assignedEditor.name.charAt(0).toUpperCase()}
+                                        </div>
+                                        <span className="text-xs text-slate-300">{order.assignedEditor.name}</span>
+                                        <span className="text-[9px] text-slate-600 ml-auto">Editor</span>
+                                    </div>
+                                ) : (
+                                    <p className="text-[10px] text-slate-600 italic">No editor assigned to this order.</p>
+                                )}
                             </div>
                         )}
 
-                        {/* Raw Files Section */}
+                        {/* ── RAW FILES ── */}
                         <div>
-                            <div className="flex items-center justify-between mb-1.5">
-                                <p className="text-[9px] font-semibold text-slate-600 uppercase tracking-wider">Raw Files ({rawFiles.length})</p>
+                            <div className="flex items-center justify-between mb-2">
+                                <p className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
+                                    Raw Files <span className="text-slate-600">({rawFiles.length})</span>
+                                </p>
                                 {(isClient && isCreator || isOwner) && !['completed', 'archived', 'declined'].includes(order.status) && (
                                     <button onClick={() => fileInputRef.current?.click()} disabled={uploading}
-                                        className="flex items-center gap-1 h-5 px-2 rounded-md text-[9px] font-semibold text-cyan-400 bg-cyan-400/8 border border-cyan-400/15 hover:bg-cyan-400/15 transition-all active:scale-95 disabled:opacity-40">
+                                        className="flex items-center gap-1 h-5 px-2 rounded-md text-[9px] font-semibold text-cyan-400 bg-cyan-400/8 border border-cyan-400/15 hover:bg-cyan-400/15 transition-all disabled:opacity-40">
                                         {uploading ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Upload className="w-2.5 h-2.5" />}
                                         Upload
                                     </button>
                                 )}
                             </div>
                             <input ref={fileInputRef} type="file" className="hidden"
-                                onChange={handleFileUpload}
+                                onChange={e => { const f = e.target.files?.[0]; if (f) uploadFile(f, 'raw'); }}
                                 accept="video/*,image/*,.zip,.pdf" />
                             {uploadError && <p className="text-[9px] text-red-400 mb-1">{uploadError}</p>}
                             {rawFiles.length === 0 ? (
@@ -358,24 +513,82 @@ function OrderCard({ order, userRole, userId, projectId, onUpdate }: {
                             ) : (
                                 <div className="space-y-1">
                                     {rawFiles.map(f => (
-                                        <div key={f.id} className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-white/[0.02] border border-white/5">
+                                        <div key={f.id} className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-white/[0.02] border border-white/[0.05]">
                                             <Film className="w-3 h-3 text-blue-400 shrink-0" />
-                                            <span className="text-[10px] text-slate-300 truncate flex-1">{f.fileName}</span>
+                                            <span className="text-[11px] text-slate-300 truncate flex-1">{f.fileName}</span>
+                                            <span className="text-[9px] text-slate-600 shrink-0">{formatBytes(f.size)}</span>
                                         </div>
                                     ))}
                                 </div>
                             )}
                         </div>
 
-                        {/* Approved Deliverables Section */}
-                        {deliveredFiles.length > 0 && (
+                        {/* ── REVIEW EXPORTS (Editor uploads) ── */}
+                        <div>
+                            <div className="flex items-center justify-between mb-2">
+                                <p className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
+                                    Review Exports <span className="text-slate-600">({reviewFiles.length})</span>
+                                </p>
+                                {(isEditor || isOwner) && !['completed', 'archived', 'declined'].includes(order.status) && (
+                                    <button onClick={() => exportInputRef.current?.click()} disabled={uploading}
+                                        className="flex items-center gap-1 h-5 px-2 rounded-md text-[9px] font-semibold text-violet-400 bg-violet-400/8 border border-violet-400/15 hover:bg-violet-400/15 transition-all disabled:opacity-40">
+                                        {uploading ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Upload className="w-2.5 h-2.5" />}
+                                        Submit Export
+                                    </button>
+                                )}
+                            </div>
+                            <input ref={exportInputRef} type="file" className="hidden"
+                                onChange={e => { const f = e.target.files?.[0]; if (f) uploadFile(f, 'export'); }}
+                                accept="video/*,.mp4,.mov,.avi,.mkv" />
+                            {reviewFiles.length === 0 ? (
+                                <p className="text-[10px] text-slate-600 italic px-1">No exports submitted yet.</p>
+                            ) : (
+                                <div className="space-y-1.5">
+                                    {reviewFiles.map(f => (
+                                        <div key={f.id} className="rounded-xl bg-violet-400/[0.03] border border-violet-400/10 px-2.5 py-2">
+                                            <div className="flex items-center gap-2">
+                                                <Play className="w-3 h-3 text-violet-400 shrink-0" />
+                                                <span className="text-[11px] text-slate-300 truncate flex-1">{f.fileName}</span>
+                                                <span className="text-[9px] text-slate-600 shrink-0">{formatBytes(f.size)}</span>
+                                            </div>
+                                            {/* Client can approve */}
+                                            {(isClient || isOwner) && (
+                                                <div className="flex items-center gap-2 mt-2 pl-5">
+                                                    <a href={getStreamUrl(f.id)} target="_blank" rel="noopener noreferrer"
+                                                        className="flex items-center gap-1 h-5 px-2 rounded-lg text-[9px] font-semibold text-slate-400 hover:text-white bg-white/[0.04] border border-white/[0.07] transition-all">
+                                                        <Eye className="w-2.5 h-2.5" />Preview
+                                                    </a>
+                                                    <button onClick={() => {
+                                                        if (confirm(`Approve "${f.fileName}" as final deliverable?`)) {
+                                                            handleApprove(f.id);
+                                                        }
+                                                    }}
+                                                        className="flex items-center gap-1 h-5 px-2 rounded-lg text-[9px] font-semibold text-emerald-400 bg-emerald-400/8 border border-emerald-400/15 hover:bg-emerald-400/15 transition-all">
+                                                        <CheckCircle className="w-2.5 h-2.5" />Approve
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* ── APPROVED DELIVERABLES ── */}
+                        {finalFiles.length > 0 && (
                             <div>
-                                <p className="text-[9px] font-semibold text-emerald-500/70 uppercase tracking-wider mb-1.5">Approved Deliverables ({deliveredFiles.length})</p>
+                                <p className="text-[9px] font-semibold text-emerald-500/70 uppercase tracking-wider mb-2">
+                                    ✓ Approved Deliverables <span className="text-emerald-600/60">({finalFiles.length})</span>
+                                </p>
                                 <div className="space-y-1">
-                                    {deliveredFiles.map(f => (
-                                        <div key={f.id} className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-emerald-400/[0.04] border border-emerald-400/10">
+                                    {finalFiles.map(f => (
+                                        <div key={f.id} className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-emerald-400/[0.04] border border-emerald-400/10">
                                             <CheckCircle className="w-3 h-3 text-emerald-400 shrink-0" />
-                                            <span className="text-[10px] text-slate-300 truncate flex-1">{f.fileName}</span>
+                                            <span className="text-[11px] text-slate-300 truncate flex-1">{f.fileName}</span>
+                                            <a href={getStreamUrl(f.id)} target="_blank" rel="noopener noreferrer"
+                                                className="text-[9px] text-emerald-500/60 hover:text-emerald-400 transition-colors">
+                                                <Download className="w-3 h-3" />
+                                            </a>
                                         </div>
                                     ))}
                                 </div>
@@ -385,10 +598,18 @@ function OrderCard({ order, userRole, userId, projectId, onUpdate }: {
                 )}
             </div>
 
+            {/* Modals */}
             {showDeclineModal && (
                 <DeclineModal orderId={order.id} projectId={projectId}
                     onDeclined={o => { onUpdate(o); setShowDeclineModal(false); }}
                     onClose={() => setShowDeclineModal(false)} />
+            )}
+            {showAssignEditor && (
+                <AssignEditorModal
+                    projectId={projectId} orderId={order.id}
+                    currentEditorId={order.assignedEditorId}
+                    onAssigned={o => { onUpdate(o); setShowAssignEditor(false); }}
+                    onClose={() => setShowAssignEditor(false)} />
             )}
         </>
     );
@@ -413,23 +634,20 @@ export default function ClientOrders({
 
     useEffect(() => { fetchOrders(); }, [fetchOrders]);
 
-    // Real-time socket events for order updates
+    // Real-time socket events
     useEffect(() => {
         const token = typeof window !== 'undefined' ? localStorage.getItem('editflow_token') : '';
         if (!token) return;
         const base = process.env.NEXT_PUBLIC_API_URL?.replace('/api', '') || 'http://localhost:5000';
         const sock = io(base, { auth: { token }, transports: ['websocket'] });
         socketRef.current = sock;
-
         sock.emit('join:project', projectId);
 
         const handleOrderUpdate = (data: { order: Order }) => {
             setOrders(prev => {
                 const idx = prev.findIndex(o => o.id === data.order.id);
                 if (idx >= 0) {
-                    const next = [...prev];
-                    next[idx] = data.order;
-                    return next;
+                    const next = [...prev]; next[idx] = data.order; return next;
                 }
                 return [data.order, ...prev];
             });
@@ -450,10 +668,12 @@ export default function ClientOrders({
 
     return (
         <>
-            <div className="space-y-2">
-                {/* Header Row */}
-                <div className="flex items-center justify-between px-0.5">
-                    <div className="flex items-center gap-1.5">
+            <div className="space-y-3">
+                {/* ── Header Row ── */}
+                <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <Package className="w-4 h-4 text-slate-500" />
+                        <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Video Orders</h3>
                         {pendingCount > 0 && userRole === 'owner' && (
                             <span className="flex items-center justify-center w-4 h-4 rounded-full bg-amber-400 text-slate-900 text-[9px] font-bold">
                                 {pendingCount}
@@ -462,23 +682,29 @@ export default function ClientOrders({
                     </div>
                     {(userRole === 'client' || userRole === 'owner') && (
                         <button onClick={() => setShowNewOrder(true)}
-                            className="flex items-center gap-1 h-5 px-2 rounded-md text-[9px] font-semibold text-cyan-400 bg-cyan-400/8 border border-cyan-400/15 hover:bg-cyan-400/15 transition-all active:scale-95">
-                            <Plus className="w-2.5 h-2.5" /> New Order
+                            className="flex items-center gap-1.5 h-6 px-2.5 rounded-lg text-[10px] font-semibold text-cyan-400 bg-cyan-400/8 border border-cyan-400/15 hover:bg-cyan-400/15 transition-all active:scale-95">
+                            <Plus className="w-3 h-3" /> New Order
                         </button>
                     )}
                 </div>
 
-                {/* Order List */}
+                {/* ── Order List ── */}
                 {loading ? (
-                    <div className="flex items-center justify-center py-6">
-                        <Loader2 className="w-4 h-4 animate-spin text-slate-500" />
+                    <div className="flex items-center justify-center py-8">
+                        <Loader2 className="w-5 h-5 animate-spin text-slate-600" />
                     </div>
                 ) : orders.length === 0 ? (
-                    <div className="text-center py-5">
-                        <Package className="w-6 h-6 mx-auto mb-1.5 text-slate-700" />
-                        <p className="text-[10px] text-slate-600">No orders yet.</p>
+                    <div className="text-center py-10 rounded-2xl border border-dashed border-white/[0.07]">
+                        <Package className="w-8 h-8 mx-auto mb-2 text-slate-700" />
+                        <p className="text-sm font-medium text-slate-600">No orders yet</p>
                         {userRole === 'client' && (
-                            <p className="text-[9px] text-slate-700 mt-0.5">Create your first video order above.</p>
+                            <p className="text-xs text-slate-700 mt-1">Create your first video order to get started.</p>
+                        )}
+                        {(userRole === 'client' || userRole === 'owner') && (
+                            <button onClick={() => setShowNewOrder(true)}
+                                className="mt-3 flex items-center gap-1.5 h-7 px-3 rounded-xl text-xs font-semibold text-cyan-400 bg-cyan-400/8 border border-cyan-400/15 hover:bg-cyan-400/15 transition-all mx-auto">
+                                <Plus className="w-3 h-3" /> Create Order
+                            </button>
                         )}
                     </div>
                 ) : (

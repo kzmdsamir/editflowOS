@@ -11,6 +11,7 @@ function emitOrderUpdate(projectId: string, event: string, data: unknown) {
 
 const orderInclude = {
     client: { select: { id: true, name: true, role: true } },
+    assignedEditor: { select: { id: true, name: true, role: true } },
     rawFile: { select: { id: true, fileName: true, fileType: true } },
     files: {
         select: {
@@ -18,6 +19,7 @@ const orderInclude = {
             mimeType: true, size: true, orderId: true,
             uploadedById: true, createdAt: true,
         },
+        orderBy: { createdAt: 'asc' as const },
     },
 };
 
@@ -141,6 +143,37 @@ export const declineOrder = async (req: AuthRequest, res: Response, next: NextFu
 
         emitOrderUpdate(projectId, 'order:status_updated', { order: updated });
         res.json({ message: 'Order declined', order: updated });
+    } catch (err) { next(err); }
+};
+
+// POST /projects/:projectId/orders/:orderId/assign-editor — Owner only
+export const assignEditorToOrder = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const { projectId, orderId } = req.params;
+        const userId = req.user!.id;
+        const role = req.user!.role;
+        const { editorId } = req.body;
+
+        if (role !== 'owner') {
+            res.status(403).json({ error: 'Only the studio owner can assign editors' });
+            return;
+        }
+
+        const project = await prisma.project.findFirst({ where: { id: projectId, ownerId: userId } });
+        if (!project) { res.status(403).json({ error: 'Access denied' }); return; }
+
+        const order = await prisma.order.findFirst({ where: { id: orderId, projectId } });
+        if (!order) { res.status(404).json({ error: 'Order not found' }); return; }
+
+        // editorId null = unassign
+        const updated = await prisma.order.update({
+            where: { id: orderId },
+            data: { assignedEditorId: editorId || null },
+            include: orderInclude,
+        });
+
+        emitOrderUpdate(projectId, 'order:status_updated', { order: updated });
+        res.json({ message: 'Editor assigned', order: updated });
     } catch (err) { next(err); }
 };
 
