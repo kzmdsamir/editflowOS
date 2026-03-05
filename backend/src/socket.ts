@@ -38,10 +38,17 @@ export function initSocket(httpServer: HttpServer): SocketServer {
         const user = (socket as any).user;
         console.log(`[Socket] Connected: ${user.name} (${user.role})`);
 
+        // ── Personal notification room ────────────────────────────────────
+        // Topbar emits this immediately on connect so notification:new reaches user
+        socket.on('join:user', (userId: string) => {
+            if (userId === user.id) {
+                socket.join(`user:${userId}`);
+                console.log(`[Socket] ${user.name} joined personal room user:${userId}`);
+            }
+        });
+
         // Client joins a project room to receive project-scoped events
         socket.on('join:project', (projectId: string) => {
-            // Only client and owner roles allowed
-            if (user.role === 'editor') return;
             socket.join(`project:${projectId}`);
             socket.to(`project:${projectId}`).emit('presence:online', {
                 userId: user.id,

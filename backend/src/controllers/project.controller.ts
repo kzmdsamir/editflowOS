@@ -339,3 +339,35 @@ export const submitRevision = async (req: AuthRequest, res: Response, next: Next
         next(err);
     }
 };
+
+/**
+ * PATCH /api/projects/:projectId/owner-approval
+ * Owner toggles whether their approval is required before exports go to client.
+ * Body: { ownerApprovalRequired: boolean }
+ */
+export const updateOwnerApproval = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const { projectId } = req.params;
+        const userId = req.user!.id;
+        const { ownerApprovalRequired } = req.body;
+
+        if (typeof ownerApprovalRequired !== 'boolean') {
+            res.status(400).json({ error: 'ownerApprovalRequired must be a boolean' });
+            return;
+        }
+
+        const project = await prisma.project.findFirst({ where: { id: projectId, ownerId: userId } });
+        if (!project) {
+            res.status(403).json({ error: 'Only the project owner can change this setting' });
+            return;
+        }
+
+        const updated = await prisma.project.update({
+            where: { id: projectId },
+            data: { ownerApprovalRequired },
+            select: { id: true, ownerApprovalRequired: true },
+        });
+
+        res.json({ message: 'Setting updated', ownerApprovalRequired: updated.ownerApprovalRequired });
+    } catch (err) { next(err); }
+};

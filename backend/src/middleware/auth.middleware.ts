@@ -5,6 +5,7 @@ import prisma from '../lib/prisma';
 export interface AuthRequest extends Request {
     user?: {
         id: string;
+        name: string;
         email: string;
         role: string;
         subscriptionPlan: string;
@@ -37,7 +38,7 @@ export const authenticate = async (
 
         const user = await prisma.user.findUnique({
             where: { id: decoded.userId },
-            select: { id: true, email: true, role: true, subscriptionPlan: true, studioId: true },
+            select: { id: true, name: true, email: true, role: true, subscriptionPlan: true, studioId: true },
         });
 
         if (!user) {
@@ -47,6 +48,7 @@ export const authenticate = async (
 
         req.user = {
             id: user.id,
+            name: user.name,
             email: user.email,
             role: user.role,
             subscriptionPlan: user.subscriptionPlan,
@@ -83,12 +85,13 @@ export const authenticateOptional = async (
 
         const user = await prisma.user.findUnique({
             where: { id: decoded.userId },
-            select: { id: true, email: true, role: true, subscriptionPlan: true, studioId: true },
+            select: { id: true, name: true, email: true, role: true, subscriptionPlan: true, studioId: true },
         });
 
         if (user) {
             req.user = {
                 id: user.id,
+                name: user.name,
                 email: user.email,
                 role: user.role,
                 subscriptionPlan: user.subscriptionPlan,

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import ClientOrders from '@/components/ClientOrders';
 import CollaborationPanel from '@/components/CollaborationPanel';
+import ProjectFinancialSummary from '@/components/ProjectFinancialSummary';
 
 // ─── Design Tokens ────────────────────────────────────────────────────────────
 
@@ -693,6 +694,9 @@ export default function ProjectDetailPage() {
 
                 {/* ── Deadline Bar ── */}
                 <DeadlineBar createdAt={project.createdAt} deadline={project.deadline} />
+
+                {/* ── Financial KPI Summary (owner + client only) ── */}
+                <ProjectFinancialSummary orders={project.orders || []} userRole={user?.role || ''} />
 
                 {/* ── Active Review Hero ── */}
                 {reviewFiles.length > 0 && (

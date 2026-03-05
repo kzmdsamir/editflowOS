@@ -6,6 +6,7 @@ export interface User {
     subscriptionPlan: 'free' | 'pro' | 'agency';
     studioId?: string;
     storageLimit?: string;
+    avatarUrl?: string | null;
     createdAt?: string;
 }
 
@@ -26,6 +27,8 @@ export interface Project {
     files?: ProjectFile[];
     comments?: Comment[];
     payment?: Payment | null;
+    orders?: Order[];
+    ownerApprovalRequired?: boolean;
     _count?: { files: number; comments: number };
 }
 
@@ -77,7 +80,7 @@ export interface Payment {
 }
 
 export type OrderStatus =
-    | 'pending' | 'accepted' | 'working'
+    | 'pending' | 'accepted' | 'working' | 'on_hold'
     | 'in_review' | 'delivered' | 'completed'
     | 'archived' | 'declined';
 
@@ -92,6 +95,10 @@ export interface Order {
     status: OrderStatus;
     declineReason?: string;
     rawFileId?: string;
+    proposedAmount?: string | null;
+    receivedAmount?: string | null;
+    editorPay?: string | null;
+    editorPaidAmount?: string | null;
     createdAt: string;
     updatedAt: string;
     client: { id: string; name: string; role: string };
@@ -101,5 +108,21 @@ export interface Order {
         id: string; fileName: string; fileType: string;
         mimeType?: string; size: string; orderId?: string;
         uploadedById?: string; createdAt: string;
+        // Export approval state machine
+        reviewStatus?: string | null;  // submitted | owner_review | client_review | approved | revision_requested
+        revisionNote?: string | null;
+        version?: number;
     }[];
+}
+
+export interface AppNotification {
+    id: string;
+    userId: string;
+    type: string;
+    title?: string;  // Derived from type on the frontend
+    message: string;
+    isRead: boolean;
+    link?: string | null;
+    relatedId?: string | null;
+    createdAt: string;
 }

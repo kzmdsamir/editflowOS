@@ -11,6 +11,7 @@ import {
     shareClient,
     removeClient,
     submitRevision,
+    updateOwnerApproval,
 } from '../controllers/project.controller';
 import { authenticate, requireRole, authorizeProject } from '../middleware/auth.middleware';
 import { checkRevisionLimit } from '../middleware/revision.middleware';
@@ -40,6 +41,9 @@ router.post('/:projectId/revision', authorizeProject, requireRole('owner', 'edit
 
 // POST /api/projects/:projectId/submit-revision - submit feedback and publish drafts
 router.post('/:projectId/submit-revision', authorizeProject, requireRole('owner', 'client'), checkRevisionLimit, submitRevision);
+
+// PATCH /api/projects/:projectId/owner-approval - owner toggles review gate
+router.patch('/:projectId/owner-approval', authorizeProject, requireRole('owner'), updateOwnerApproval);
 
 // Assignment routes
 router.post('/:projectId/assign-editor', authorizeProject, requireRole('owner'), assignEditor);

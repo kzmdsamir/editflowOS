@@ -74,6 +74,36 @@ export const getMeetings = async (req: AuthRequest, res: Response, next: NextFun
     } catch (err) { next(err); }
 };
 
+// GET /meetings/all — all meetings the user has access to (across projects)
+export const getAllMeetings = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const userId = req.user!.id;
+        const role = req.user!.role;
+
+        // Get all projects user is part of
+        const whereClause = role === 'owner'
+            ? { ownerId: userId }
+            : { members: { some: { userId } } };
+
+        const projects = await prisma.project.findMany({
+            where: whereClause,
+            select: { id: true },
+        });
+        const projectIds = projects.map(p => p.id);
+
+        const meetings = await prisma.meeting.findMany({
+            where: { projectId: { in: projectIds } },
+            include: {
+                createdBy: { select: { id: true, name: true, role: true } },
+                project: { select: { id: true, name: true } },
+            },
+            orderBy: { scheduledAt: 'desc' },
+        });
+
+        res.json({ meetings });
+    } catch (err) { next(err); }
+};
+
 // PATCH /projects/:projectId/meetings/:meetingId
 export const updateMeetingStatus = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
     try {

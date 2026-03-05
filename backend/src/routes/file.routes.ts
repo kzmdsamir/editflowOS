@@ -7,6 +7,8 @@ import {
     streamFile,
     updateFile,
     getFinalReviewFiles,
+    ownerReviewExport,
+    clientReviewExport,
 } from '../controllers/file.controller';
 import { authenticate } from '../middleware/auth.middleware';
 import { checkStorageLimit } from '../middleware/revision.middleware';
@@ -37,6 +39,12 @@ router.get('/:fileId/download', downloadFile);
 
 // GET /api/files/:fileId/stream - stream a video file (supports range requests)
 router.get('/:fileId/stream', streamFile);
+
+// PATCH /api/files/:fileId/owner-review - owner approves export for client or requests changes
+router.patch('/:fileId/owner-review', ownerReviewExport);
+
+// PATCH /api/files/:fileId/client-review - client approves or requests revision (with note)
+router.patch('/:fileId/client-review', clientReviewExport);
 
 // PATCH /api/files/:fileId - edit file notes/description (uploader or owner)
 router.patch('/:fileId', updateFile);

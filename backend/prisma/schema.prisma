@@ -50,6 +50,7 @@ model User {
   subscriptionPlan SubscriptionPlan @default(free)
   storageLimit     BigInt           @default(10737418240) // 10GB in bytes
   studioId         String?
+  avatarUrl        String?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
@@ -72,9 +73,11 @@ model User {
 model Notification {
   id        String   @id @default(uuid())
   userId    String
-  type      String   // invite, update, etc.
+  type      String   // order_created | payment_update | revision | invite | meeting
   message   String   @db.Text
   isRead    Boolean  @default(false)
+  link      String?  // e.g. /projects/:id
+  relatedId String?  // orderId or projectId for quick nav
   createdAt DateTime @default(now())
 
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -123,6 +126,7 @@ model Project {
   revisionLimit Int             @default(3)
   revisionUsed  Int             @default(0)
   status        ProjectStatus   @default(active)
+  ownerApprovalRequired Boolean @default(true)
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 
@@ -158,12 +162,16 @@ model File {
   projectId     String
   orderId       String?
   fileType      FileType
-  filePath      String
+  filePath      String   @db.Text
   fileName      String
   mimeType      String?
   size          BigInt
   notes         String?  @db.Text
   externalLinks Json?
+  // Export approval state machine
+  reviewStatus  String?  // submitted | owner_review | client_review | approved | revision_requested
+  revisionNote  String?  @db.Text   // revision comment from client or owner
+  version       Int      @default(1)
   createdAt     DateTime @default(now())
 
   // Relationships
@@ -252,9 +260,13 @@ model Order {
   description       String?  @db.Text
   externalLink      String?
   status            String   @default("pending")
-  // status values: pending | accepted | working | in_review | delivered | completed | archived | declined
+  // status values: pending | accepted | working | on_hold | in_review | delivered | completed | archived | declined
   declineReason     String?  @db.Text
   rawFileId         String?
+  proposedAmount    Decimal? @db.Decimal(10, 2)  // Client's stated budget
+  receivedAmount    Decimal? @db.Decimal(10, 2)  // Amount received by studio
+  editorPay         Decimal? @db.Decimal(10, 2)  // Total pay assigned to editor (private)
+  editorPaidAmount  Decimal? @db.Decimal(10, 2)  // Amount already paid to editor
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 

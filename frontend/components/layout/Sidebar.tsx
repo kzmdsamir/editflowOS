@@ -11,11 +11,15 @@ import {
     Zap,
     LogOut,
     ChevronRight,
+    CalendarDays,
+    CreditCard,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/projects', label: 'Projects', icon: FolderOpen },
+    { href: '/meetings', label: 'Meetings', icon: CalendarDays },
+    { href: '/pricing', label: 'Pricing', icon: CreditCard },
     { href: '/settings', label: 'Settings', icon: Settings },
 ];
 

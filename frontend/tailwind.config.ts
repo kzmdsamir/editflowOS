@@ -44,11 +44,25 @@ const config: Config = {
                     '0%': { backgroundPosition: '-200% 0' },
                     '100%': { backgroundPosition: '200% 0' },
                 },
+                // Chat: floating button pulse for new unread messages
+                'chat-pop': {
+                    '0%': { transform: 'scale(1)', boxShadow: '0 0 24px rgba(6,182,212,0.4)' },
+                    '30%': { transform: 'scale(1.06)', boxShadow: '0 0 40px rgba(6,182,212,0.75)' },
+                    '60%': { transform: 'scale(0.97)', boxShadow: '0 0 24px rgba(6,182,212,0.5)' },
+                    '100%': { transform: 'scale(1)', boxShadow: '0 0 24px rgba(6,182,212,0.4)' },
+                },
+                // Chat: new message slide-in from bottom
+                'chat-msg-in': {
+                    '0%': { opacity: '0', transform: 'translateY(6px) scale(0.97)' },
+                    '100%': { opacity: '1', transform: 'translateY(0) scale(1)' },
+                },
             },
             animation: {
                 'fade-in': 'fade-in 0.3s ease-out',
                 'slide-in': 'slide-in 0.3s ease-out',
                 shimmer: 'shimmer 2s infinite linear',
+                'chat-pop': 'chat-pop 0.6s ease-in-out',
+                'chat-msg-in': 'chat-msg-in 0.22s ease-out',
             },
         },
     },

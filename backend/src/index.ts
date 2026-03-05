@@ -23,6 +23,7 @@ import studioRoutes from './routes/studio.routes';
 import chatRoutes from './routes/chat.routes';
 import meetingRoutes from './routes/meeting.routes';
 import orderRoutes from './routes/order.routes';
+import notificationRoutes from './routes/notification.routes';
 import { initSocket } from './socket';
 
 const app = express();
@@ -64,6 +65,7 @@ app.use('/api/files', fileRoutes);
 app.use('/api/comments', commentRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/studio', studioRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // 404 handler
 app.use((_req, res) => {

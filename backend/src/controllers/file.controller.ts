@@ -1,8 +1,14 @@
 import { Response, NextFunction } from 'express';
 import { AuthRequest } from '../middleware/auth.middleware';
 import prisma from '../lib/prisma';
+import { createNotification } from './notification.controller';
+import { getIO } from '../socket';
 import path from 'path';
 import fs from 'fs';
+
+function emitFileUpdate(projectId: string, event: string, data: unknown) {
+    try { getIO().to(`project:${projectId}`).emit(event, data); } catch { /* not ready */ }
+}
 
 export const uploadFile = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -73,6 +79,13 @@ export const uploadFile = async (req: AuthRequest, res: Response, next: NextFunc
         // Store relative path only (avoids VARCHAR length overflow on long absolute paths)
         const relativePath = path.relative(process.cwd(), req.file.path).replace(/\\/g, '/');
 
+        // Determine initial reviewStatus:
+        // exports go to owner_review if ownerApprovalRequired is ON, else straight to client_review
+        let reviewStatus: string | null = null;
+        if (fileType === 'export') {
+            reviewStatus = project.ownerApprovalRequired ? 'owner_review' : 'client_review';
+        }
+
         const file = await prisma.file.create({
             data: {
                 projectId,
@@ -86,8 +99,21 @@ export const uploadFile = async (req: AuthRequest, res: Response, next: NextFunc
                 externalLinks: parsedLinks || null,
                 parentId: parentId || null,
                 uploadedById: userId,
+                reviewStatus: reviewStatus || null,
             },
         });
+
+        // Notify studio owner when editor submits an export
+        if (fileType === 'export' && role === 'editor') {
+            await createNotification(
+                project.ownerId,
+                'export_submitted',
+                `${req.user!.name} submitted a new export for review`,
+                `/projects/${projectId}`,
+                file.id,
+            );
+            emitFileUpdate(projectId, 'file:uploaded', { file: { ...file, size: file.size.toString() } });
+        }
 
         res.status(201).json({
             message: 'File uploaded successfully',
@@ -465,4 +491,187 @@ export const streamFile = async (req: AuthRequest, res: Response, next: NextFunc
     } catch (err) {
         next(err);
     }
+};
+
+/**
+ * PATCH /api/files/:fileId/owner-review
+ * Studio Owner approves an export for client review, or requests changes back to editor.
+ * action: 'approve' | 'request_changes'
+ * revisionNote: required when action = 'request_changes'
+ */
+export const ownerReviewExport = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const { fileId } = req.params;
+        const { action, revisionNote } = req.body; // action: 'approve' | 'request_changes'
+        const userId = req.user!.id;
+        const role = req.user!.role;
+
+        if (role !== 'owner') {
+            res.status(403).json({ error: 'Only studio owners can perform owner review' });
+            return;
+        }
+        if (!['approve', 'request_changes'].includes(action)) {
+            res.status(400).json({ error: 'action must be approve or request_changes' });
+            return;
+        }
+        if (action === 'request_changes' && !revisionNote?.trim()) {
+            res.status(400).json({ error: 'revisionNote is required when requesting changes' });
+            return;
+        }
+
+        const file = await prisma.file.findUnique({
+            where: { id: fileId },
+            include: {
+                project: { select: { ownerId: true } },
+                order: { select: { id: true, title: true, clientId: true, assignedEditorId: true, projectId: true } },
+            },
+        });
+
+        if (!file) { res.status(404).json({ error: 'File not found' }); return; }
+        if (file.project.ownerId !== userId) { res.status(403).json({ error: 'Access denied' }); return; }
+        if (file.reviewStatus !== 'owner_review') {
+            res.status(400).json({ error: `File is not in owner_review state (current: ${file.reviewStatus})` });
+            return;
+        }
+
+        const newStatus = action === 'approve' ? 'client_review' : 'revision_requested';
+
+        const updated = await prisma.file.update({
+            where: { id: fileId },
+            data: {
+                reviewStatus: newStatus,
+                revisionNote: action === 'request_changes' ? revisionNote.trim() : null,
+            },
+        });
+
+        const projectId = file.order?.projectId || file.projectId;
+        emitFileUpdate(projectId, 'file:review_updated', { fileId, reviewStatus: newStatus, revisionNote: updated.revisionNote });
+
+        if (action === 'approve') {
+            // Notify client: export is ready for their review
+            if (file.order?.clientId) {
+                await createNotification(
+                    file.order.clientId,
+                    'export_approved_for_client',
+                    `An export is ready for your review on order "${file.order.title}"`,
+                    `/projects/${projectId}`,
+                    file.order.id,
+                );
+            }
+        } else {
+            // Notify editor: owner requested changes
+            if (file.order?.assignedEditorId) {
+                await createNotification(
+                    file.order.assignedEditorId,
+                    'export_changes_requested',
+                    `Studio owner requested changes on your export: "${revisionNote.trim()}"`,
+                    `/projects/${projectId}`,
+                    file.order.id,
+                );
+            }
+        }
+
+        res.json({ message: `Export ${action === 'approve' ? 'approved for client' : 'sent back to editor'}`, file: { ...updated, size: updated.size.toString() } });
+    } catch (err) { next(err); }
+};
+
+/**
+ * PATCH /api/files/:fileId/client-review
+ * Client approves an export or requests a revision (with required note).
+ * action: 'approve' | 'request_revision'
+ * revisionNote: required when action = 'request_revision'
+ */
+export const clientReviewExport = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+        const { fileId } = req.params;
+        const { action, revisionNote } = req.body;
+        const userId = req.user!.id;
+        const role = req.user!.role;
+
+        if (role !== 'client' && role !== 'owner') {
+            res.status(403).json({ error: 'Only clients (or owners) can perform client review' });
+            return;
+        }
+        if (!['approve', 'request_revision'].includes(action)) {
+            res.status(400).json({ error: 'action must be approve or request_revision' });
+            return;
+        }
+        if (action === 'request_revision' && !revisionNote?.trim()) {
+            res.status(400).json({ error: 'revisionNote is required when requesting a revision' });
+            return;
+        }
+
+        const file = await prisma.file.findUnique({
+            where: { id: fileId },
+            include: {
+                project: { select: { ownerId: true } },
+                order: { select: { id: true, title: true, clientId: true, assignedEditorId: true, projectId: true } },
+            },
+        });
+
+        if (!file) { res.status(404).json({ error: 'File not found' }); return; }
+        if (file.reviewStatus !== 'client_review') {
+            res.status(400).json({ error: `File is not in client_review state (current: ${file.reviewStatus})` });
+            return;
+        }
+
+        const newStatus = action === 'approve' ? 'approved' : 'revision_requested';
+
+        // On approve: promote fileType to 'final'
+        const updated = await prisma.file.update({
+            where: { id: fileId },
+            data: {
+                reviewStatus: newStatus,
+                fileType: action === 'approve' ? 'final' : file.fileType,
+                revisionNote: action === 'request_revision' ? revisionNote.trim() : null,
+                version: action === 'request_revision' ? { increment: 1 } : undefined,
+            },
+        });
+
+        const projectId = file.order?.projectId || file.projectId;
+        emitFileUpdate(projectId, 'file:review_updated', { fileId, reviewStatus: newStatus, revisionNote: updated.revisionNote });
+
+        const orderTitle = file.order?.title || 'your order';
+        const orderId = file.order?.id;
+
+        if (action === 'approve') {
+            // Notify owner and editor
+            await createNotification(
+                file.project.ownerId,
+                'export_client_approved',
+                `Client approved the export for order "${orderTitle}"`,
+                `/projects/${projectId}`,
+                orderId,
+            );
+            if (file.order?.assignedEditorId) {
+                await createNotification(
+                    file.order.assignedEditorId,
+                    'export_client_approved',
+                    `Your export was approved by the client for order "${orderTitle}"`,
+                    `/projects/${projectId}`,
+                    orderId,
+                );
+            }
+        } else {
+            // Notify owner and editor of revision request
+            await createNotification(
+                file.project.ownerId,
+                'revision_requested',
+                `Client requested a revision on order "${orderTitle}": "${revisionNote.trim()}"`,
+                `/projects/${projectId}`,
+                orderId,
+            );
+            if (file.order?.assignedEditorId) {
+                await createNotification(
+                    file.order.assignedEditorId,
+                    'revision_requested',
+                    `Revision requested on order "${orderTitle}": "${revisionNote.trim()}"`,
+                    `/projects/${projectId}`,
+                    orderId,
+                );
+            }
+        }
+
+        res.json({ message: `Export ${action === 'approve' ? 'approved' : 'revision requested'}`, file: { ...updated, size: updated.size.toString() } });
+    } catch (err) { next(err); }
 };
